@@ -1,0 +1,334 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../data/templates.dart';
+import '../models/models.dart';
+import '../state/app_state.dart';
+import '../theme.dart';
+import '../utils/format.dart';
+import '../widgets/common.dart';
+import 'fund_detail_screen.dart';
+
+class CreateFundScreen extends StatefulWidget {
+  const CreateFundScreen({super.key});
+
+  @override
+  State<CreateFundScreen> createState() => _CreateFundScreenState();
+}
+
+class _CreateFundScreenState extends State<CreateFundScreen> {
+  int _step = 0;
+  FundTemplate _tpl = fundTemplates.first;
+  FundMode _mode = fundTemplates.first.mode;
+  Freq _freq = fundTemplates.first.freq;
+  int _color = fundTemplates.first.color;
+  final _name = TextEditingController();
+  final _desc = TextEditingController();
+  final _amount = TextEditingController(text: '${fundTemplates.first.amount}');
+  final _target = TextEditingController(text: '3000000');
+  final _members = TextEditingController(text: '5');
+  final _payInfo = TextEditingController();
+  final _threshold = TextEditingController(text: '100000');
+  DateTime _start = DateTime.now();
+  DateTime _targetDate = DateTime.now().add(const Duration(days: 120));
+  Quorum _quorum = Quorum.single;
+  bool _transparent = true;
+  int _grace = 2;
+
+  void _applyTemplate(FundTemplate t) {
+    setState(() {
+      _tpl = t;
+      _mode = t.mode;
+      _freq = t.freq;
+      _color = t.color;
+      _amount.text = '${t.amount}';
+      if (t.mode == FundMode.patungan) _start = DateTime.now().add(const Duration(days: 7));
+      if (t.key == 'pribadi') _transparent = false;
+    });
+  }
+
+  int get _suggested {
+    final target = parseRp(_target.text);
+    final members = int.tryParse(_members.text) ?? 1;
+    final days = dateOnly(_targetDate).difference(dateOnly(DateTime.now())).inDays;
+    final periods = _freq == Freq.monthly ? (days / 30).ceil() : (days / 7).ceil();
+    if (target <= 0 || members <= 0 || periods <= 0) return 0;
+    final raw = target / members / periods;
+    return ((raw / 1000).ceil() * 1000);
+  }
+
+  String? _validate(int step) {
+    if (step == 1) {
+      if (_name.text.trim().length < 3) return 'Nama kas minimal 3 karakter.';
+      if (_mode == FundMode.rutin || _mode == FundMode.patungan) {
+        if (parseRp(_amount.text) <= 0) return 'Isi nominal iuran.';
+      }
+      if (_mode == FundMode.target) {
+        if (parseRp(_target.text) <= 0) return 'Isi nominal target.';
+        if (!_targetDate.isAfter(DateTime.now())) return 'Tenggat target harus di masa depan.';
+        if (parseRp(_amount.text) <= 0) return 'Isi setoran per periode.';
+      }
+    }
+    return null;
+  }
+
+  Future<void> _create() async {
+    final s = context.read<AppState>();
+    final f = s.createFund(
+      name: _name.text,
+      template: _tpl.key,
+      mode: _mode,
+      color: _color,
+      description: _desc.text,
+      approvalThreshold: parseRp(_threshold.text),
+      quorum: _quorum,
+      transparent: _transparent,
+      graceDays: _grace,
+      targetAmount: _mode == FundMode.target ? parseRp(_target.text) : null,
+      targetDate: _mode == FundMode.target ? _targetDate : null,
+      paymentInfo: _payInfo.text,
+      categories: _tpl.categories,
+      planName: switch (_mode) {
+        FundMode.rutin => 'Iuran ${_freq.label.toLowerCase()}',
+        FundMode.target => 'Setoran ${_freq.label.toLowerCase()}',
+        FundMode.patungan => _name.text.trim(),
+        FundMode.bebas => null,
+      },
+      planAmount: _mode == FundMode.bebas ? 0 : parseRp(_amount.text),
+      planFreq: _freq,
+      planStart: _start,
+    );
+    await showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        icon: const Icon(Icons.check_circle, color: kGood, size: 40),
+        title: Text('${f.name} siap!'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Text('Bagikan kode ini agar anggota bisa bergabung:'),
+          const SizedBox(height: 12),
+          SelectableText(f.inviteCode, style: const TextStyle(fontSize: 32, fontWeight: FontWeight.w800, letterSpacing: 6)),
+        ]),
+        actions: [FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('Buka kas'))],
+      ),
+    );
+    if (!mounted) return;
+    Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => FundDetailScreen(fundId: f.id)));
+  }
+
+  Widget _dateTile(String label, DateTime value, ValueChanged<DateTime> onPick, {DateTime? first}) {
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      leading: const Icon(Icons.event_outlined),
+      title: Text(label),
+      subtitle: Text(fmtDateLong(value)),
+      trailing: const Icon(Icons.edit_calendar_outlined),
+      onTap: () async {
+        final d = await showDatePicker(
+          context: context,
+          initialDate: value,
+          firstDate: first ?? DateTime.now().subtract(const Duration(days: 365)),
+          lastDate: DateTime.now().add(const Duration(days: 365 * 3)),
+        );
+        if (d != null) onPick(d);
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    const gap = SizedBox(height: 12);
+    final steps = <Step>[
+      Step(
+        title: const Text('Pilih jenis kas'),
+        isActive: _step >= 0,
+        state: _step > 0 ? StepState.complete : StepState.indexed,
+        content: Align(
+          alignment: Alignment.centerLeft,
+          child: chipsWrap([
+            for (final t in fundTemplates)
+              ChoiceChip(
+                avatar: Icon(t.icon, size: 18, color: Color(t.color)),
+                label: Text(t.label),
+                selected: _tpl.key == t.key,
+                onSelected: (_) => _applyTemplate(t),
+              ),
+          ]),
+        ),
+      ),
+      Step(
+        title: const Text('Detail dan jadwal'),
+        isActive: _step >= 1,
+        state: _step > 1 ? StepState.complete : StepState.indexed,
+        content: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          TextField(controller: _name, decoration: const InputDecoration(labelText: 'Nama kas', hintText: 'Contoh: Kas Kelas SI-3', border: OutlineInputBorder())),
+          gap,
+          TextField(controller: _desc, maxLines: 2, decoration: const InputDecoration(labelText: 'Deskripsi (opsional)', border: OutlineInputBorder())),
+          gap,
+          const Text('Mode kas', style: TextStyle(fontWeight: FontWeight.w600)),
+          const SizedBox(height: 6),
+          chipsWrap([
+            for (final m in FundMode.values)
+              ChoiceChip(
+                label: Text(m.label),
+                selected: _mode == m,
+                onSelected: (_) => setState(() {
+                  _mode = m;
+                  if (m == FundMode.patungan) _freq = Freq.once;
+                  if (m != FundMode.patungan && _freq == Freq.once) _freq = Freq.weekly;
+                  if (m == FundMode.target && _freq == Freq.biweekly) _freq = Freq.weekly;
+                }),
+              ),
+          ]),
+          const SizedBox(height: 4),
+          Text(_mode.hint, style: const TextStyle(color: kMuted, fontSize: 12)),
+          gap,
+          if (_mode == FundMode.rutin) ...[
+            chipsWrap([
+              for (final f in [Freq.weekly, Freq.biweekly, Freq.monthly])
+                ChoiceChip(label: Text(f.label), selected: _freq == f, onSelected: (_) => setState(() => _freq = f)),
+            ]),
+            gap,
+            MoneyField(controller: _amount, label: 'Iuran per orang ${_freq.per}'),
+            _dateTile('Mulai tagihan pertama', _start, (d) => setState(() => _start = d)),
+          ],
+          if (_mode == FundMode.target) ...[
+            MoneyField(controller: _target, label: 'Target total', onChanged: (_) => setState(() {})),
+            _dateTile('Tenggat target', _targetDate, (d) => setState(() => _targetDate = d), first: DateTime.now()),
+            TextField(
+              controller: _members,
+              keyboardType: TextInputType.number,
+              onChanged: (_) => setState(() {}),
+              decoration: const InputDecoration(labelText: 'Perkiraan jumlah anggota', border: OutlineInputBorder()),
+            ),
+            gap,
+            chipsWrap([
+              for (final f in [Freq.weekly, Freq.monthly])
+                ChoiceChip(label: Text('Setor ${f.label.toLowerCase()}'), selected: _freq == f, onSelected: (_) => setState(() => _freq = f)),
+            ]),
+            gap,
+            MoneyField(controller: _amount, label: 'Setoran per orang ${_freq.per}'),
+            if (_suggested > 0)
+              TextButton.icon(
+                icon: const Icon(Icons.auto_awesome, size: 18),
+                label: Text('Pakai saran ${rp(_suggested)} ${_freq.per}'),
+                onPressed: () => setState(() => _amount.text = '$_suggested'),
+              ),
+          ],
+          if (_mode == FundMode.patungan) ...[
+            MoneyField(controller: _amount, label: 'Nominal per orang'),
+            _dateTile('Batas bayar', _start, (d) => setState(() => _start = d)),
+          ],
+          if (_mode == FundMode.bebas)
+            const Text('Tidak ada tagihan otomatis. Cocok untuk kas pribadi, dana sosial, atau kas kepanitiaan.',
+                style: TextStyle(color: kMuted)),
+          gap,
+          TextField(
+            controller: _payInfo,
+            decoration: const InputDecoration(
+              labelText: 'Info pembayaran (opsional)',
+              hintText: 'Contoh: BCA 1234567890 a.n. Rina',
+              border: OutlineInputBorder(),
+            ),
+          ),
+        ]),
+      ),
+      Step(
+        title: const Text('Aturan kas'),
+        isActive: _step >= 2,
+        state: _step > 2 ? StepState.complete : StepState.indexed,
+        content: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          MoneyField(controller: _threshold, label: 'Ambang persetujuan', helper: 'Pengeluaran di atas nominal ini wajib disetujui penyetuju.'),
+          gap,
+          const Text('Aturan persetujuan', style: TextStyle(fontWeight: FontWeight.w600)),
+          const SizedBox(height: 6),
+          chipsWrap([
+            for (final q in Quorum.values)
+              ChoiceChip(label: Text(q.label), selected: _quorum == q, onSelected: (_) => setState(() => _quorum = q)),
+          ]),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Transparan untuk semua anggota'),
+            subtitle: const Text('Anggota bisa melihat rincian transaksi dan bukti.'),
+            value: _transparent,
+            onChanged: (v) => setState(() => _transparent = v),
+          ),
+          const Text('Masa tenggang sebelum dianggap terlambat', style: TextStyle(fontWeight: FontWeight.w600)),
+          const SizedBox(height: 6),
+          chipsWrap([
+            for (final g in [0, 1, 2, 3, 7])
+              ChoiceChip(label: Text(g == 0 ? 'Tanpa' : '$g hari'), selected: _grace == g, onSelected: (_) => setState(() => _grace = g)),
+          ]),
+          gap,
+          const Text('Warna kas', style: TextStyle(fontWeight: FontWeight.w600)),
+          const SizedBox(height: 6),
+          Wrap(spacing: 10, children: [
+            for (final c in fundPalette)
+              GestureDetector(
+                onTap: () => setState(() => _color = c),
+                child: CircleAvatar(
+                  radius: 16,
+                  backgroundColor: Color(c),
+                  child: _color == c ? const Icon(Icons.check, color: Colors.white, size: 18) : null,
+                ),
+              ),
+          ]),
+        ]),
+      ),
+      Step(
+        title: const Text('Periksa dan buat'),
+        isActive: _step >= 3,
+        content: Panel(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(_name.text.isEmpty ? '(tanpa nama)' : _name.text, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 8),
+            Text('Jenis: ${_tpl.label} · ${_mode.label}'),
+            if (_mode == FundMode.rutin) Text('Iuran: ${rp(parseRp(_amount.text))} ${_freq.per}, mulai ${fmtDate(_start)}'),
+            if (_mode == FundMode.target) ...[
+              Text('Target: ${rp(parseRp(_target.text))} sebelum ${fmtDate(_targetDate)}'),
+              Text('Setoran: ${rp(parseRp(_amount.text))} ${_freq.per}'),
+            ],
+            if (_mode == FundMode.patungan) Text('Patungan: ${rp(parseRp(_amount.text))} per orang, batas ${fmtDate(_start)}'),
+            Text('Persetujuan: di atas ${rp(parseRp(_threshold.text))} · ${_quorum.label.toLowerCase()}'),
+            Text('Transparansi: ${_transparent ? 'terbuka untuk anggota' : 'hanya pengurus'}'),
+            Text('Masa tenggang: $_grace hari'),
+            const SizedBox(height: 8),
+            const Text('Kamu akan menjadi Pemilik kas ini.', style: TextStyle(color: kMuted)),
+          ]),
+        ),
+      ),
+    ];
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Buat kas baru')),
+      body: Stepper(
+        currentStep: _step,
+        onStepTapped: (i) {
+          if (i > _step) {
+            final err = _validate(_step);
+            if (err != null) return toast(context, err);
+          }
+          setState(() => _step = i);
+        },
+        onStepContinue: () {
+          final err = _validate(_step);
+          if (err != null) return toast(context, err);
+          if (_step == steps.length - 1) {
+            _create();
+          } else {
+            setState(() => _step++);
+          }
+        },
+        onStepCancel: _step == 0 ? null : () => setState(() => _step--),
+        controlsBuilder: (ctx, details) => Padding(
+          padding: const EdgeInsets.only(top: 16),
+          child: Row(children: [
+            FilledButton(onPressed: details.onStepContinue, child: Text(_step == steps.length - 1 ? 'Buat kas' : 'Lanjut')),
+            const SizedBox(width: 8),
+            if (_step > 0) TextButton(onPressed: details.onStepCancel, child: const Text('Kembali')),
+          ]),
+        ),
+        steps: steps,
+      ),
+    );
+  }
+}

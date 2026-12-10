@@ -1,0 +1,1479 @@
+import 'dart:convert';
+import 'dart:math';
+
+import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../data/templates.dart';
+import '../models/models.dart';
+import '../utils/format.dart';
+
+class OpResult {
+  final bool ok;
+  final String message;
+  const OpResult(this.ok, this.message);
+  const OpResult.fail(this.message) : ok = false;
+  const OpResult.done(this.message) : ok = true;
+}
+
+class Period {
+  final int index;
+  final String label;
+  final DateTime due;
+  const Period(this.index, this.label, this.due);
+}
+
+class ComplianceData {
+  final List<Membership> members;
+  final List<Period> periods;
+  final Map<String, Bill> cells; // '<membershipId>|<periodIndex>'
+  final int dueCount;
+  final int paidCount;
+  final int lateMembers;
+  final int arrearsTotal;
+
+  const ComplianceData({
+    required this.members,
+    required this.periods,
+    required this.cells,
+    required this.dueCount,
+    required this.paidCount,
+    required this.lateMembers,
+    required this.arrearsTotal,
+  });
+
+  double get rate => dueCount == 0 ? 1 : paidCount / dueCount;
+}
+
+class TargetInfo {
+  final int target;
+  final int collected;
+  final int remaining;
+  final DateTime deadline;
+  final int weeklyRate;
+  final DateTime? predicted;
+  final int neededPerWeek;
+  final int neededPerMemberPerWeek;
+  final int extraPerMemberPerWeek;
+  final int daysLeft;
+  final bool reached;
+  final bool onTrack;
+
+  const TargetInfo({
+    required this.target,
+    required this.collected,
+    required this.remaining,
+    required this.deadline,
+    required this.weeklyRate,
+    required this.predicted,
+    required this.neededPerWeek,
+    required this.neededPerMemberPerWeek,
+    required this.extraPerMemberPerWeek,
+    required this.daysLeft,
+    required this.reached,
+    required this.onTrack,
+  });
+
+  double get progress => target == 0 ? 0 : (collected / target).clamp(0, 1).toDouble();
+}
+
+class ReportData {
+  final int opening;
+  final int totalIn;
+  final int totalOut;
+  final Map<String, int> inByCategory;
+  final Map<String, int> outByCategory;
+  final int billsDue;
+  final int billsPaid;
+  final List<Txn> txns;
+
+  const ReportData({
+    required this.opening,
+    required this.totalIn,
+    required this.totalOut,
+    required this.inByCategory,
+    required this.outByCategory,
+    required this.billsDue,
+    required this.billsPaid,
+    required this.txns,
+  });
+
+  int get closing => opening + totalIn - totalOut;
+  double get compliance => billsDue == 0 ? 1 : billsPaid / billsDue;
+}
+
+class AppState extends ChangeNotifier {
+  static const _dbKey = 'kasin_db_v1';
+  static const _sessionKey = 'kasin_session';
+  static const systemUser = 'system';
+
+  final _rng = Random();
+  SharedPreferences? _prefs;
+  bool ready = false;
+
+  List<AppUser> users = [];
+  List<Fund> funds = [];
+  List<Membership> memberships = [];
+  List<BillingPlan> plans = [];
+  List<Bill> bills = [];
+  List<Payment> payments = [];
+  List<Txn> txns = [];
+  List<ExpenseRequest> requests = [];
+  List<AuditLog> logs = [];
+  List<AppNotif> notifs = [];
+  String? currentUserId;
+
+  // ============================================================ lifecycle
+
+  Future<void> init() async {
+    _prefs = await SharedPreferences.getInstance();
+    final raw = _prefs!.getString(_dbKey);
+    if (raw == null) {
+      _seed();
+    } else {
+      try {
+        _load(jsonDecode(raw) as Map<String, dynamic>);
+      } catch (_) {
+        _clear();
+        _seed();
+      }
+    }
+    currentUserId = _prefs!.getString(_sessionKey);
+    if (currentUserId != null && userById(currentUserId!) == null) currentUserId = null;
+    _refresh();
+    await _save();
+    ready = true;
+    notifyListeners();
+  }
+
+  /// Dipanggil saat aplikasi dibuka kembali: buat tagihan baru, tandai keterlambatan, kirim pengingat.
+  void refresh() => _commit();
+
+  List<T> _list<T>(Map<String, dynamic> j, String key, T Function(Map<String, dynamic>) f) =>
+      (j[key] as List? ?? const []).map((e) => f(Map<String, dynamic>.from(e as Map))).toList();
+
+  void _load(Map<String, dynamic> j) {
+    users = _list(j, 'users', AppUser.fromJson);
+    funds = _list(j, 'funds', Fund.fromJson);
+    memberships = _list(j, 'memberships', Membership.fromJson);
+    plans = _list(j, 'plans', BillingPlan.fromJson);
+    bills = _list(j, 'bills', Bill.fromJson);
+    payments = _list(j, 'payments', Payment.fromJson);
+    txns = _list(j, 'txns', Txn.fromJson);
+    requests = _list(j, 'requests', ExpenseRequest.fromJson);
+    logs = _list(j, 'logs', AuditLog.fromJson);
+    notifs = _list(j, 'notifs', AppNotif.fromJson);
+  }
+
+  Map<String, dynamic> _toJson() => {
+        'users': users.map((e) => e.toJson()).toList(),
+        'funds': funds.map((e) => e.toJson()).toList(),
+        'memberships': memberships.map((e) => e.toJson()).toList(),
+        'plans': plans.map((e) => e.toJson()).toList(),
+        'bills': bills.map((e) => e.toJson()).toList(),
+        'payments': payments.map((e) => e.toJson()).toList(),
+        'txns': txns.map((e) => e.toJson()).toList(),
+        'requests': requests.map((e) => e.toJson()).toList(),
+        'logs': logs.map((e) => e.toJson()).toList(),
+        'notifs': notifs.map((e) => e.toJson()).toList(),
+      };
+
+  void _clear() {
+    users = [];
+    funds = [];
+    memberships = [];
+    plans = [];
+    bills = [];
+    payments = [];
+    txns = [];
+    requests = [];
+    logs = [];
+    notifs = [];
+  }
+
+  Future<void> _save() async {
+    await _prefs?.setString(_dbKey, jsonEncode(_toJson()));
+  }
+
+  void _commit() {
+    _refresh();
+    notifyListeners();
+    _save();
+  }
+
+  void _refresh() {
+    _generateBills();
+    final now = DateTime.now();
+    for (final r in requests) {
+      if (r.status == ReqStatus.pending && now.isAfter(r.deadline)) {
+        r.status = ReqStatus.expired;
+        _log(r.fundId, systemUser, 'Pengajuan kedaluwarsa', '${rp(r.amount)} · ${r.reason}');
+        final req = membershipById(r.requesterId);
+        if (req?.userId != null) {
+          _notify([req!.userId!], r.fundId, 'Pengajuan kedaluwarsa',
+              'Pengajuan ${rp(r.amount)} tidak mendapat cukup persetujuan sampai batas waktu.');
+        }
+      }
+    }
+    _autoReminders();
+  }
+
+  Future<void> resetDemo() async {
+    _clear();
+    _seed();
+    currentUserId = null;
+    await _prefs?.remove(_sessionKey);
+    _refresh();
+    await _save();
+    notifyListeners();
+  }
+
+  // ============================================================ lookups
+
+  AppUser? get currentUser => currentUserId == null ? null : userById(currentUserId!);
+  AppUser? userById(String id) => users.where((u) => u.id == id).firstOrNull;
+  Fund? fundById(String id) => funds.where((f) => f.id == id).firstOrNull;
+  Membership? membershipById(String id) => memberships.where((m) => m.id == id).firstOrNull;
+  Bill? billById(String id) => bills.where((b) => b.id == id).firstOrNull;
+  Payment? paymentById(String id) => payments.where((p) => p.id == id).firstOrNull;
+  Txn? txnById(String id) => txns.where((t) => t.id == id).firstOrNull;
+  BillingPlan? planById(String id) => plans.where((p) => p.id == id).firstOrNull;
+
+  String userName(String userId) {
+    if (userId == systemUser) return 'Sistem';
+    return userById(userId)?.name ?? 'Pengguna';
+  }
+
+  String memberName(String membershipId) => membershipById(membershipId)?.displayName ?? 'Anggota';
+
+  Membership? myMembership(String fundId) => memberships
+      .where((m) => m.fundId == fundId && m.userId == currentUserId && m.active)
+      .firstOrNull;
+
+  Role? myRole(String fundId) => myMembership(fundId)?.role;
+  bool isOwner(String fundId) => myRole(fundId) == Role.owner;
+
+  bool canManage(String fundId) {
+    final r = myRole(fundId);
+    return r == Role.owner || r == Role.treasurer;
+  }
+
+  bool canApprove(String fundId) {
+    final r = myRole(fundId);
+    return r == Role.owner || r == Role.approver;
+  }
+
+  bool canSeeLedger(String fundId) =>
+      canManage(fundId) || canApprove(fundId) || (fundById(fundId)?.transparent ?? false);
+
+  bool isPersonal(String fundId) => membersOf(fundId).length <= 1;
+
+  List<Fund> get myFunds {
+    final list = funds.where((f) => !f.archived && myMembership(f.id) != null).toList();
+    list.sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    return list;
+  }
+
+  List<Membership> membersOf(String fundId, {bool activeOnly = true}) {
+    final list = memberships.where((m) => m.fundId == fundId && (!activeOnly || m.active)).toList();
+    list.sort((a, b) {
+      final r = a.role.index.compareTo(b.role.index);
+      return r != 0 ? r : a.displayName.toLowerCase().compareTo(b.displayName.toLowerCase());
+    });
+    return list;
+  }
+
+  List<BillingPlan> plansOf(String fundId, {bool activeOnly = false}) =>
+      plans.where((p) => p.fundId == fundId && (!activeOnly || p.active)).toList();
+
+  // ============================================================ money
+
+  int balance(String fundId) => txns.where((t) => t.fundId == fundId).fold(0, (s, t) => s + t.signed);
+
+  int pendingIn(String fundId) => payments
+      .where((p) => p.fundId == fundId && p.status == PayStatus.pending)
+      .fold(0, (s, p) => s + p.amount);
+
+  int get managedTotal =>
+      myFunds.where((f) => canManage(f.id)).fold(0, (s, f) => s + balance(f.id));
+
+  List<Txn> txnsOf(String fundId) {
+    final list = txns.where((t) => t.fundId == fundId).toList();
+    list.sort((a, b) {
+      final d = b.date.compareTo(a.date);
+      return d != 0 ? d : b.createdAt.compareTo(a.createdAt);
+    });
+    return list;
+  }
+
+  List<Payment> pendingPayments(String fundId) {
+    final list = payments.where((p) => p.fundId == fundId && p.status == PayStatus.pending).toList();
+    list.sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    return list;
+  }
+
+  List<Payment> paymentsOfMember(String membershipId) {
+    final list = payments.where((p) => p.membershipId == membershipId).toList();
+    list.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    return list;
+  }
+
+  // ============================================================ bills
+
+  BillStatus statusOf(Bill b) {
+    if (b.status != BillStatus.unpaid) return b.status;
+    final grace = fundById(b.fundId)?.graceDays ?? 0;
+    final limit = dateOnly(b.due).add(Duration(days: grace));
+    return dateOnly(DateTime.now()).isAfter(limit) ? BillStatus.overdue : BillStatus.unpaid;
+  }
+
+  bool isOpen(Bill b) {
+    final s = statusOf(b);
+    return s == BillStatus.unpaid || s == BillStatus.overdue;
+  }
+
+  List<Bill> billsOfMember(String membershipId) {
+    final list = bills.where((b) => b.membershipId == membershipId).toList();
+    list.sort((a, b) => a.due.compareTo(b.due));
+    return list;
+  }
+
+  List<Bill> openBillsOfMember(String membershipId) => billsOfMember(membershipId).where(isOpen).toList();
+
+  List<Bill> myBills() {
+    final mine = myFunds.map((f) => myMembership(f.id)!.id).toSet();
+    final list = bills.where((b) => mine.contains(b.membershipId)).toList();
+    list.sort((a, b) => a.due.compareTo(b.due));
+    return list;
+  }
+
+  List<Bill> myOpenBills() => myBills().where(isOpen).toList();
+
+  int arrearsOf(String membershipId) => billsOfMember(membershipId)
+      .where((b) => statusOf(b) == BillStatus.overdue)
+      .fold(0, (s, b) => s + b.amount);
+
+  DateTime _dueFor(BillingPlan p, int i) => switch (p.freq) {
+        Freq.weekly => DateTime(p.start.year, p.start.month, p.start.day + 7 * i),
+        Freq.biweekly => DateTime(p.start.year, p.start.month, p.start.day + 14 * i),
+        Freq.monthly => DateTime(p.start.year, p.start.month + i, p.start.day),
+        Freq.once => dateOnly(p.start),
+      };
+
+  String _periodLabel(BillingPlan p, int i, DateTime due) => switch (p.freq) {
+        Freq.weekly => 'Minggu ${i + 1}',
+        Freq.biweekly => 'Periode ${i + 1}',
+        Freq.monthly => '${monthName(due.month)} ${due.year}',
+        Freq.once => p.name,
+      };
+
+  /// Tagihan dibuat untuk setiap anggota aktif sampai 7 hari ke depan.
+  void _generateBills() {
+    final horizon = dateOnly(DateTime.now()).add(const Duration(days: 7));
+    final existing = <String>{for (final b in bills) '${b.planId}|${b.membershipId}|${b.periodIndex}'};
+    for (final p in plans) {
+      if (!p.active) continue;
+      final fund = fundById(p.fundId);
+      if (fund == null || fund.archived) continue;
+      final members = memberships.where((m) => m.fundId == p.fundId && m.active).toList();
+      final count = p.freq == Freq.once ? 1 : 520;
+      for (var i = 0; i < count; i++) {
+        final due = _dueFor(p, i);
+        if (p.freq != Freq.once && due.isAfter(horizon)) break;
+        if (p.end != null && due.isAfter(p.end!)) break;
+        for (final m in members) {
+          if (p.freq != Freq.once && due.isBefore(dateOnly(m.joinedAt))) continue;
+          final key = '${p.id}|${m.id}|$i';
+          if (existing.contains(key)) continue;
+          existing.add(key);
+          bills.add(Bill(
+            id: newId(),
+            planId: p.id,
+            fundId: p.fundId,
+            membershipId: m.id,
+            periodIndex: i,
+            period: _periodLabel(p, i, due),
+            amount: p.amount,
+            due: due,
+          ));
+        }
+      }
+    }
+  }
+
+  void _autoReminders() {
+    final today = dateOnly(DateTime.now());
+    for (final b in bills) {
+      final m = membershipById(b.membershipId);
+      if (m == null || m.userId == null || !m.active) continue;
+      final fund = fundById(b.fundId);
+      if (fund == null || fund.archived) continue;
+      final s = statusOf(b);
+      if (s == BillStatus.unpaid && !b.remindedDue) {
+        final days = dateOnly(b.due).difference(today).inDays;
+        if (days <= 1) {
+          b.remindedDue = true;
+          _notify([m.userId!], fund.id, 'Iuran segera jatuh tempo',
+              '${fund.name} · ${b.period} ${rp(b.amount)} jatuh tempo ${relativeDay(b.due).toLowerCase()}.');
+        }
+      }
+      if (s == BillStatus.overdue && !b.remindedLate) {
+        b.remindedLate = true;
+        b.remindedDue = true;
+        _notify([m.userId!], fund.id, 'Iuran terlambat',
+            '${fund.name} · ${b.period} ${rp(b.amount)} sudah lewat jatuh tempo.');
+      }
+    }
+  }
+
+  // ============================================================ audit & notif
+
+  void _log(String? fundId, String userId, String action, String detail, {DateTime? at}) {
+    logs.add(AuditLog(id: newId(), fundId: fundId, userId: userId, action: action, detail: detail, at: at ?? DateTime.now()));
+  }
+
+  void _notify(Iterable<String> userIds, String? fundId, String title, String body, {DateTime? at, bool read = false}) {
+    for (final u in userIds.toSet()) {
+      notifs.add(AppNotif(id: newId(), userId: u, fundId: fundId, title: title, body: body, at: at ?? DateTime.now(), read: read));
+    }
+  }
+
+  Iterable<String> _managerUserIds(String fundId, {String? except}) => membersOf(fundId)
+      .where((m) => (m.role == Role.owner || m.role == Role.treasurer) && m.userId != null && m.userId != except)
+      .map((m) => m.userId!);
+
+  List<AppNotif> get myNotifs {
+    final list = notifs.where((n) => n.userId == currentUserId).toList();
+    list.sort((a, b) => b.at.compareTo(a.at));
+    return list;
+  }
+
+  int get unreadCount => notifs.where((n) => n.userId == currentUserId && !n.read).length;
+
+  void markAllRead() {
+    var changed = false;
+    for (final n in notifs) {
+      if (n.userId == currentUserId && !n.read) {
+        n.read = true;
+        changed = true;
+      }
+    }
+    if (changed) _commit();
+  }
+
+  List<AuditLog> visibleLogs({String? fundId}) {
+    final ids = myFunds.map((f) => f.id).toSet();
+    final list = logs.where((l) => l.fundId != null && ids.contains(l.fundId) && (fundId == null || l.fundId == fundId)).toList();
+    list.sort((a, b) => b.at.compareTo(a.at));
+    return list;
+  }
+
+  // ============================================================ auth
+
+  OpResult login(String email, String password) {
+    final u = users.where((u) => u.email.toLowerCase() == email.trim().toLowerCase()).firstOrNull;
+    if (u == null || u.password != password) return const OpResult.fail('Email atau kata sandi salah.');
+    currentUserId = u.id;
+    _prefs?.setString(_sessionKey, u.id);
+    _commit();
+    return OpResult.done('Selamat datang, ${u.name}!');
+  }
+
+  OpResult register({required String name, required String email, String phone = '', required String password}) {
+    if (name.trim().length < 2) return const OpResult.fail('Nama terlalu pendek.');
+    if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email.trim())) return const OpResult.fail('Format email tidak valid.');
+    if (password.length < 6) return const OpResult.fail('Kata sandi minimal 6 karakter.');
+    if (users.any((u) => u.email.toLowerCase() == email.trim().toLowerCase())) {
+      return const OpResult.fail('Email sudah terdaftar.');
+    }
+    final u = AppUser(id: newId(), name: name.trim(), email: email.trim(), phone: phone.trim(), password: password);
+    users.add(u);
+    _notify([u.id], null, 'Selamat datang di KASIN', 'Buat kas pertamamu atau gabung dengan kode undangan dari bendahara.');
+    return login(u.email, password);
+  }
+
+  void logout() {
+    currentUserId = null;
+    _prefs?.remove(_sessionKey);
+    notifyListeners();
+  }
+
+  OpResult updateProfile({required String name, required String phone}) {
+    final u = currentUser;
+    if (u == null) return const OpResult.fail('Belum masuk.');
+    if (name.trim().length < 2) return const OpResult.fail('Nama terlalu pendek.');
+    u.name = name.trim();
+    u.phone = phone.trim();
+    for (final m in memberships.where((m) => m.userId == u.id)) {
+      m.displayName = u.name;
+    }
+    _commit();
+    return const OpResult.done('Profil disimpan.');
+  }
+
+  // ============================================================ funds & members
+
+  String _inviteCode() {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    String code;
+    do {
+      code = List.generate(6, (_) => chars[_rng.nextInt(chars.length)]).join();
+    } while (funds.any((f) => f.inviteCode == code));
+    return code;
+  }
+
+  Fund _createFundRaw({
+    required String ownerUserId,
+    required String name,
+    required String template,
+    required FundMode mode,
+    required int color,
+    String description = '',
+    int approvalThreshold = 100000,
+    Quorum quorum = Quorum.single,
+    bool transparent = true,
+    int graceDays = 2,
+    int? targetAmount,
+    DateTime? targetDate,
+    String paymentInfo = '',
+    required List<String> categories,
+    String? planName,
+    int planAmount = 0,
+    Freq planFreq = Freq.weekly,
+    DateTime? planStart,
+    DateTime? at,
+  }) {
+    final now = at ?? DateTime.now();
+    final f = Fund(
+      id: newId(),
+      name: name.trim(),
+      template: template,
+      mode: mode,
+      color: color,
+      description: description.trim(),
+      inviteCode: _inviteCode(),
+      approvalThreshold: approvalThreshold,
+      quorum: quorum,
+      transparent: transparent,
+      graceDays: graceDays,
+      targetAmount: targetAmount,
+      targetDate: targetDate,
+      paymentInfo: paymentInfo.trim(),
+      categories: List.of(categories),
+      createdAt: now,
+    );
+    funds.add(f);
+    final owner = userById(ownerUserId)!;
+    memberships.add(Membership(id: newId(), fundId: f.id, userId: owner.id, displayName: owner.name, role: Role.owner, joinedAt: now));
+    if (mode != FundMode.bebas && planAmount > 0) {
+      plans.add(BillingPlan(
+        id: newId(),
+        fundId: f.id,
+        name: planName ?? 'Iuran',
+        amount: planAmount,
+        freq: mode == FundMode.patungan ? Freq.once : planFreq,
+        start: dateOnly(planStart ?? now),
+      ));
+    }
+    _log(f.id, ownerUserId, 'Membuat kas', '${f.name} · ${mode.label}', at: now);
+    return f;
+  }
+
+  Fund createFund({
+    required String name,
+    required String template,
+    required FundMode mode,
+    required int color,
+    String description = '',
+    int approvalThreshold = 100000,
+    Quorum quorum = Quorum.single,
+    bool transparent = true,
+    int graceDays = 2,
+    int? targetAmount,
+    DateTime? targetDate,
+    String paymentInfo = '',
+    required List<String> categories,
+    String? planName,
+    int planAmount = 0,
+    Freq planFreq = Freq.weekly,
+    DateTime? planStart,
+  }) {
+    final f = _createFundRaw(
+      ownerUserId: currentUserId!,
+      name: name,
+      template: template,
+      mode: mode,
+      color: color,
+      description: description,
+      approvalThreshold: approvalThreshold,
+      quorum: quorum,
+      transparent: transparent,
+      graceDays: graceDays,
+      targetAmount: targetAmount,
+      targetDate: targetDate,
+      paymentInfo: paymentInfo,
+      categories: categories,
+      planName: planName,
+      planAmount: planAmount,
+      planFreq: planFreq,
+      planStart: planStart,
+    );
+    _commit();
+    return f;
+  }
+
+  void saveFundSettings(Fund f, String summary) {
+    _log(f.id, currentUserId!, 'Mengubah pengaturan kas', summary);
+    _commit();
+  }
+
+  OpResult archiveFund(String fundId) {
+    if (!isOwner(fundId)) return const OpResult.fail('Hanya pemilik yang bisa mengarsipkan kas.');
+    final f = fundById(fundId)!;
+    f.archived = true;
+    _log(fundId, currentUserId!, 'Mengarsipkan kas', 'Saldo akhir ${rp(balance(fundId))}');
+    _commit();
+    return const OpResult.done('Kas diarsipkan.');
+  }
+
+  OpResult joinByCode(String code) {
+    final f = funds.where((f) => f.inviteCode.toUpperCase() == code.trim().toUpperCase() && !f.archived).firstOrNull;
+    if (f == null) return const OpResult.fail('Kode kas tidak ditemukan.');
+    if (myMembership(f.id) != null) return OpResult.fail('Kamu sudah menjadi anggota ${f.name}.');
+    final u = currentUser!;
+    final old = memberships.where((m) => m.fundId == f.id && m.userId == u.id).firstOrNull;
+    if (old != null) {
+      old.active = true;
+    } else {
+      memberships.add(Membership(id: newId(), fundId: f.id, userId: u.id, displayName: u.name, role: Role.member, joinedAt: DateTime.now()));
+    }
+    _log(f.id, u.id, 'Bergabung ke kas', u.name);
+    _notify(_managerUserIds(f.id), f.id, 'Anggota baru', '${u.name} bergabung ke ${f.name}.');
+    _commit();
+    return OpResult.done('Berhasil bergabung ke ${f.name}.');
+  }
+
+  OpResult addGuest(String fundId, String name) {
+    if (!canManage(fundId)) return const OpResult.fail('Hanya pengelola kas yang bisa menambah anggota.');
+    if (name.trim().length < 2) return const OpResult.fail('Nama terlalu pendek.');
+    memberships.add(Membership(id: newId(), fundId: fundId, displayName: name.trim(), role: Role.member, joinedAt: DateTime.now()));
+    _log(fundId, currentUserId!, 'Menambah anggota tanpa akun', name.trim());
+    _commit();
+    return OpResult.done('${name.trim()} ditambahkan.');
+  }
+
+  OpResult setRole(String membershipId, Role role) {
+    final m = membershipById(membershipId)!;
+    if (!isOwner(m.fundId)) return const OpResult.fail('Hanya pemilik yang bisa mengubah peran.');
+    if (m.role == Role.owner) return const OpResult.fail('Peran pemilik tidak bisa diubah langsung. Serahkan kepemilikan ke anggota lain.');
+    if (m.isGuest && role != Role.member) return const OpResult.fail('Anggota tanpa akun hanya bisa menjadi anggota biasa.');
+    final before = m.role;
+    if (role == Role.owner) {
+      final me = myMembership(m.fundId)!;
+      me.role = Role.treasurer;
+      m.role = Role.owner;
+      _log(m.fundId, currentUserId!, 'Menyerahkan kepemilikan', '${me.displayName} → ${m.displayName}');
+      if (m.userId != null) _notify([m.userId!], m.fundId, 'Kamu sekarang pemilik kas', 'Kepemilikan ${fundById(m.fundId)!.name} diserahkan kepadamu.');
+    } else {
+      m.role = role;
+      _log(m.fundId, currentUserId!, 'Mengubah peran', '${m.displayName}: ${before.label} → ${role.label}');
+      if (m.userId != null) _notify([m.userId!], m.fundId, 'Peranmu berubah', 'Di ${fundById(m.fundId)!.name} kamu sekarang ${role.label}.');
+    }
+    _commit();
+    return const OpResult.done('Peran diperbarui.');
+  }
+
+  OpResult removeMember(String membershipId) {
+    final m = membershipById(membershipId)!;
+    if (!canManage(m.fundId)) return const OpResult.fail('Hanya pengelola kas yang bisa mengeluarkan anggota.');
+    if (m.role == Role.owner) return const OpResult.fail('Pemilik tidak bisa dikeluarkan.');
+    m.active = false;
+    _log(m.fundId, currentUserId!, 'Mengeluarkan anggota', '${m.displayName} · tunggakan ${rp(arrearsOf(m.id))} tetap tercatat');
+    _commit();
+    return OpResult.done('${m.displayName} dikeluarkan. Tunggakan lama tetap tercatat.');
+  }
+
+  OpResult leaveFund(String fundId) {
+    final m = myMembership(fundId);
+    if (m == null) return const OpResult.fail('Kamu bukan anggota kas ini.');
+    if (m.role == Role.owner) return const OpResult.fail('Pemilik harus menyerahkan kepemilikan sebelum keluar.');
+    m.active = false;
+    _log(fundId, currentUserId!, 'Keluar dari kas', m.displayName);
+    _commit();
+    return const OpResult.done('Kamu keluar dari kas.');
+  }
+
+  OpResult addPlan({required String fundId, required String name, required int amount, required Freq freq, required DateTime start}) {
+    if (!canManage(fundId)) return const OpResult.fail('Hanya pengelola kas yang bisa menambah pos tagihan.');
+    if (name.trim().isEmpty) return const OpResult.fail('Nama pos tagihan wajib diisi.');
+    if (amount <= 0) return const OpResult.fail('Nominal harus lebih dari 0.');
+    plans.add(BillingPlan(id: newId(), fundId: fundId, name: name.trim(), amount: amount, freq: freq, start: dateOnly(start)));
+    _log(fundId, currentUserId!, 'Menambah pos tagihan', '${name.trim()} · ${rp(amount)} ${freq.label.toLowerCase()}');
+    _commit();
+    return const OpResult.done('Pos tagihan ditambahkan.');
+  }
+
+  void setPlanActive(String planId, bool active) {
+    final p = planById(planId)!;
+    p.active = active;
+    _log(p.fundId, currentUserId!, active ? 'Mengaktifkan pos tagihan' : 'Menghentikan pos tagihan', p.name);
+    _commit();
+  }
+
+  // ============================================================ payments
+
+  void _approvePayment(Payment p, String by, {DateTime? at}) {
+    final when = at ?? DateTime.now();
+    p.status = PayStatus.approved;
+    p.verifiedBy = by;
+    final labels = <String>[];
+    for (final id in p.billIds) {
+      final b = billById(id);
+      if (b == null) continue;
+      b.status = BillStatus.paid;
+      b.paymentId = p.id;
+      labels.add(b.period);
+    }
+    final name = memberName(p.membershipId);
+    txns.add(Txn(
+      id: newId(),
+      fundId: p.fundId,
+      dir: TxnDir.masuk,
+      amount: p.amount,
+      source: 'payment',
+      sourceId: p.id,
+      category: 'Iuran',
+      date: when,
+      note: labels.isEmpty ? 'Setoran $name' : 'Iuran $name · ${labels.join(', ')}',
+      proofPath: p.proofPath,
+      createdBy: by,
+      createdAt: when,
+    ));
+  }
+
+  OpResult submitPayment({
+    required String fundId,
+    required List<String> billIds,
+    int extraAmount = 0,
+    required PayMethod method,
+    String? proofPath,
+    String note = '',
+  }) {
+    final m = myMembership(fundId);
+    if (m == null) return const OpResult.fail('Kamu bukan anggota kas ini.');
+    final selected = billIds.map(billById).whereType<Bill>().where((b) => b.membershipId == m.id && isOpen(b)).toList();
+    final amount = selected.fold(0, (s, b) => s + b.amount) + extraAmount;
+    if (amount <= 0) return const OpResult.fail('Pilih tagihan atau isi nominal setoran.');
+    if (method != PayMethod.tunai && (proofPath == null || proofPath.isEmpty)) {
+      return const OpResult.fail('Unggah bukti transfer atau QRIS terlebih dahulu.');
+    }
+    final p = Payment(
+      id: newId(),
+      fundId: fundId,
+      membershipId: m.id,
+      amount: amount,
+      method: method,
+      proofPath: proofPath,
+      billIds: selected.map((b) => b.id).toList(),
+      note: note.trim(),
+      createdAt: DateTime.now(),
+    );
+    payments.add(p);
+    final fund = fundById(fundId)!;
+    if (canManage(fundId) && method == PayMethod.tunai) {
+      _approvePayment(p, currentUserId!);
+      _log(fundId, currentUserId!, 'Mencatat pembayaran sendiri (tunai)', '${m.displayName} · ${rp(amount)}');
+      _commit();
+      return OpResult.done('Pembayaran ${rp(amount)} tercatat lunas.');
+    }
+    for (final b in selected) {
+      b.status = BillStatus.pending;
+      b.paymentId = p.id;
+    }
+    _log(fundId, currentUserId!, 'Mengirim pembayaran', '${m.displayName} · ${rp(amount)} · ${method.label}');
+    _notify(_managerUserIds(fundId, except: currentUserId), fundId, 'Pembayaran perlu diverifikasi',
+        '${m.displayName} membayar ${rp(amount)} di ${fund.name}.');
+    _commit();
+    return OpResult.done('Pembayaran ${rp(amount)} terkirim. Menunggu verifikasi bendahara.');
+  }
+
+  OpResult recordCash({required String fundId, required String membershipId, required List<String> billIds, int extraAmount = 0, String note = ''}) {
+    if (!canManage(fundId)) return const OpResult.fail('Hanya pengelola kas yang bisa mencatat pembayaran tunai.');
+    final selected = billIds.map(billById).whereType<Bill>().where((b) => b.membershipId == membershipId && isOpen(b)).toList();
+    final amount = selected.fold(0, (s, b) => s + b.amount) + extraAmount;
+    if (amount <= 0) return const OpResult.fail('Tidak ada tagihan yang dipilih.');
+    final p = Payment(
+      id: newId(),
+      fundId: fundId,
+      membershipId: membershipId,
+      amount: amount,
+      method: PayMethod.tunai,
+      billIds: selected.map((b) => b.id).toList(),
+      note: note,
+      createdAt: DateTime.now(),
+    );
+    payments.add(p);
+    _approvePayment(p, currentUserId!);
+    final m = membershipById(membershipId)!;
+    _log(fundId, currentUserId!, 'Mencatat pembayaran tunai', '${m.displayName} · ${rp(amount)} · ${selected.map((b) => b.period).join(', ')}');
+    if (m.userId != null && m.userId != currentUserId) {
+      _notify([m.userId!], fundId, 'Pembayaran tercatat', 'Pembayaran tunai ${rp(amount)} sudah dicatat lunas oleh bendahara.');
+    }
+    _commit();
+    return OpResult.done('Pembayaran ${m.displayName} ${rp(amount)} tercatat lunas.');
+  }
+
+  OpResult verifyPayment(String paymentId, bool approve, {String reason = ''}) {
+    final p = paymentById(paymentId)!;
+    if (!canManage(p.fundId)) return const OpResult.fail('Hanya bendahara atau pemilik yang bisa memverifikasi.');
+    if (p.status != PayStatus.pending) return const OpResult.fail('Pembayaran ini sudah diproses.');
+    final m = membershipById(p.membershipId)!;
+    final fund = fundById(p.fundId)!;
+    if (approve) {
+      _approvePayment(p, currentUserId!);
+      _log(p.fundId, currentUserId!, 'Memverifikasi pembayaran', '${m.displayName} · ${rp(p.amount)}');
+      if (m.userId != null) _notify([m.userId!], p.fundId, 'Pembayaran diterima', '${rp(p.amount)} di ${fund.name} sudah diverifikasi. Terima kasih!');
+    } else {
+      if (reason.trim().isEmpty) return const OpResult.fail('Tuliskan alasan penolakan.');
+      p.status = PayStatus.rejected;
+      p.rejectReason = reason.trim();
+      p.verifiedBy = currentUserId;
+      for (final id in p.billIds) {
+        final b = billById(id);
+        if (b != null && b.status == BillStatus.pending) {
+          b.status = BillStatus.unpaid;
+          b.paymentId = null;
+        }
+      }
+      _log(p.fundId, currentUserId!, 'Menolak pembayaran', '${m.displayName} · ${rp(p.amount)} · ${reason.trim()}');
+      if (m.userId != null) {
+        _notify([m.userId!], p.fundId, 'Pembayaran ditolak', '${rp(p.amount)} di ${fund.name} ditolak: ${reason.trim()}. Silakan kirim ulang.');
+      }
+    }
+    _commit();
+    return OpResult.done(approve ? 'Pembayaran diverifikasi.' : 'Pembayaran ditolak.');
+  }
+
+  OpResult waiveBill(String billId, String reason) {
+    final b = billById(billId)!;
+    if (!canManage(b.fundId)) return const OpResult.fail('Hanya pengelola kas yang bisa membebaskan tagihan.');
+    if (!isOpen(b)) return const OpResult.fail('Tagihan ini tidak bisa dibebaskan.');
+    if (reason.trim().isEmpty) return const OpResult.fail('Tuliskan alasan dispensasi.');
+    b.status = BillStatus.waived;
+    b.waiveReason = reason.trim();
+    _log(b.fundId, currentUserId!, 'Membebaskan tagihan', '${memberName(b.membershipId)} · ${b.period} · ${reason.trim()}');
+    _commit();
+    return const OpResult.done('Tagihan dibebaskan.');
+  }
+
+  // ============================================================ ledger
+
+  OpResult recordIncome({required String fundId, required int amount, required String category, required DateTime date, String note = '', String? proofPath}) {
+    if (!canManage(fundId)) return const OpResult.fail('Hanya pengelola kas yang bisa mencatat pemasukan.');
+    if (amount <= 0) return const OpResult.fail('Nominal harus lebih dari 0.');
+    txns.add(Txn(
+      id: newId(),
+      fundId: fundId,
+      dir: TxnDir.masuk,
+      amount: amount,
+      source: 'other',
+      category: category,
+      date: date,
+      note: note.trim(),
+      proofPath: proofPath,
+      createdBy: currentUserId!,
+      createdAt: DateTime.now(),
+    ));
+    _log(fundId, currentUserId!, 'Mencatat pemasukan', '${rp(amount)} · $category${note.trim().isEmpty ? '' : ' · ${note.trim()}'}');
+    _commit();
+    return const OpResult.done('Pemasukan tercatat.');
+  }
+
+  List<Membership> approversFor(String fundId, String requesterId) => membersOf(fundId)
+      .where((m) => (m.role == Role.owner || m.role == Role.approver) && m.id != requesterId && m.userId != null)
+      .toList();
+
+  int neededApprovals(ExpenseRequest r) {
+    final n = approversFor(r.fundId, r.requesterId).length;
+    return fundById(r.fundId)!.quorum == Quorum.single ? 1 : (n ~/ 2) + 1;
+  }
+
+  int approvalCount(ExpenseRequest r) => r.approvals.where((a) => a.approve).length;
+
+  bool canDecide(ExpenseRequest r) {
+    final m = myMembership(r.fundId);
+    return r.status == ReqStatus.pending &&
+        m != null &&
+        approversFor(r.fundId, r.requesterId).any((a) => a.id == m.id) &&
+        !r.approvals.any((a) => a.membershipId == m.id);
+  }
+
+  List<ExpenseRequest> requestsOf(String fundId) {
+    final list = requests.where((r) => r.fundId == fundId).toList();
+    list.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    return list;
+  }
+
+  int get myDecisionCount => requests.where((r) => fundById(r.fundId)?.archived == false && canDecide(r)).length;
+
+  int decisionCount(String fundId) => requests.where((r) => r.fundId == fundId && canDecide(r)).length;
+
+  ExpenseRequest _newRequest({
+    required String fundId,
+    required Membership requester,
+    required int amount,
+    required String category,
+    required String reason,
+    String? proofPath,
+    bool reimburse = false,
+    DateTime? at,
+  }) {
+    final when = at ?? DateTime.now();
+    final r = ExpenseRequest(
+      id: newId(),
+      fundId: fundId,
+      requesterId: requester.id,
+      amount: amount,
+      category: category,
+      reason: reason.trim(),
+      proofPath: proofPath,
+      isReimburse: reimburse,
+      createdAt: when,
+      deadline: when.add(const Duration(days: 3)),
+    );
+    requests.add(r);
+    return r;
+  }
+
+  OpResult recordExpense({required String fundId, required int amount, required String category, required DateTime date, String note = '', String? proofPath}) {
+    if (!canManage(fundId)) return const OpResult.fail('Hanya pengelola kas yang bisa mencatat pengeluaran.');
+    if (amount <= 0) return const OpResult.fail('Nominal harus lebih dari 0.');
+    if (note.trim().isEmpty) return const OpResult.fail('Tuliskan keterangan pengeluaran.');
+    final bal = balance(fundId);
+    if (amount > bal) return OpResult.fail('Saldo tidak cukup. Saldo ${rp(bal)}, kurang ${rp(amount - bal)}.');
+    final fund = fundById(fundId)!;
+    final me = myMembership(fundId)!;
+    if (!isPersonal(fundId) && amount > fund.approvalThreshold) {
+      final approvers = approversFor(fundId, me.id);
+      if (approvers.isEmpty) {
+        return OpResult.fail('Pengeluaran di atas ${rp(fund.approvalThreshold)} butuh penyetuju. Tetapkan anggota sebagai Penyetuju terlebih dahulu.');
+      }
+      _newRequest(fundId: fundId, requester: me, amount: amount, category: category, reason: note, proofPath: proofPath);
+      _log(fundId, currentUserId!, 'Mengajukan pengeluaran', '${rp(amount)} · $category · ${note.trim()}');
+      _notify(approvers.map((a) => a.userId!), fundId, 'Pengajuan perlu persetujuan',
+          '${me.displayName} mengajukan ${rp(amount)} untuk "${note.trim()}" di ${fund.name}.');
+      _commit();
+      return OpResult.done('Nominal di atas ${rp(fund.approvalThreshold)}, jadi diajukan ke penyetuju dulu.');
+    }
+    txns.add(Txn(
+      id: newId(),
+      fundId: fundId,
+      dir: TxnDir.keluar,
+      amount: amount,
+      source: 'expense',
+      category: category,
+      date: date,
+      note: note.trim(),
+      proofPath: proofPath,
+      createdBy: currentUserId!,
+      createdAt: DateTime.now(),
+    ));
+    _log(fundId, currentUserId!, 'Mencatat pengeluaran', '${rp(amount)} · $category · ${note.trim()}');
+    _commit();
+    return const OpResult.done('Pengeluaran tercatat.');
+  }
+
+  OpResult requestReimburse({required String fundId, required int amount, required String category, required String note, String? proofPath}) {
+    final me = myMembership(fundId);
+    if (me == null) return const OpResult.fail('Kamu bukan anggota kas ini.');
+    if (amount <= 0) return const OpResult.fail('Nominal harus lebih dari 0.');
+    if (note.trim().isEmpty) return const OpResult.fail('Jelaskan untuk apa uang itu dipakai.');
+    if (proofPath == null) return const OpResult.fail('Lampirkan foto nota sebagai bukti.');
+    final approvers = approversFor(fundId, me.id);
+    if (approvers.isEmpty) return const OpResult.fail('Kas ini belum punya penyetuju.');
+    _newRequest(fundId: fundId, requester: me, amount: amount, category: category, reason: note, proofPath: proofPath, reimburse: true);
+    _log(fundId, currentUserId!, 'Mengajukan reimburse', '${me.displayName} · ${rp(amount)} · ${note.trim()}');
+    _notify(approvers.map((a) => a.userId!), fundId, 'Pengajuan reimburse',
+        '${me.displayName} meminta penggantian ${rp(amount)} di ${fundById(fundId)!.name}.');
+    _commit();
+    return const OpResult.done('Pengajuan reimburse terkirim ke penyetuju.');
+  }
+
+  void _finalizeRequest(ExpenseRequest r, String by, {DateTime? at}) {
+    final when = at ?? DateTime.now();
+    r.status = ReqStatus.approved;
+    final requester = memberName(r.requesterId);
+    final t = Txn(
+      id: newId(),
+      fundId: r.fundId,
+      dir: TxnDir.keluar,
+      amount: r.amount,
+      source: r.isReimburse ? 'reimburse' : 'expense',
+      sourceId: r.id,
+      category: r.category,
+      date: when,
+      note: r.isReimburse ? 'Reimburse ke $requester: ${r.reason}' : r.reason,
+      proofPath: r.proofPath,
+      createdBy: by,
+      createdAt: when,
+    );
+    txns.add(t);
+    r.txnId = t.id;
+  }
+
+  OpResult decide(String requestId, bool approve, {String reason = ''}) {
+    final r = requests.firstWhere((x) => x.id == requestId);
+    final me = myMembership(r.fundId);
+    if (me == null) return const OpResult.fail('Kamu bukan anggota kas ini.');
+    if (me.id == r.requesterId) return const OpResult.fail('Kamu tidak bisa menyetujui pengajuanmu sendiri.');
+    if (!canDecide(r)) return const OpResult.fail('Kamu tidak punya hak memutuskan pengajuan ini.');
+    final fund = fundById(r.fundId)!;
+    final requester = membershipById(r.requesterId)!;
+    if (!approve) {
+      if (reason.trim().isEmpty) return const OpResult.fail('Tuliskan alasan penolakan.');
+      r.approvals.add(Approval(membershipId: me.id, approve: false, reason: reason.trim(), at: DateTime.now()));
+      r.status = ReqStatus.rejected;
+      _log(r.fundId, currentUserId!, 'Menolak pengajuan', '${rp(r.amount)} · ${r.reason} · alasan: ${reason.trim()}');
+      if (requester.userId != null) {
+        _notify([requester.userId!], r.fundId, 'Pengajuan ditolak', '${rp(r.amount)} "${r.reason}" ditolak ${me.displayName}: ${reason.trim()}');
+      }
+      _commit();
+      return const OpResult.done('Pengajuan ditolak.');
+    }
+    final willComplete = approvalCount(r) + 1 >= neededApprovals(r);
+    if (willComplete && balance(r.fundId) < r.amount) {
+      return OpResult.fail('Saldo kas ${rp(balance(r.fundId))} tidak cukup untuk pengajuan ini.');
+    }
+    r.approvals.add(Approval(membershipId: me.id, approve: true, reason: reason.trim(), at: DateTime.now()));
+    _log(r.fundId, currentUserId!, 'Menyetujui pengajuan', '${rp(r.amount)} · ${r.reason}');
+    if (willComplete) {
+      _finalizeRequest(r, currentUserId!);
+      _log(r.fundId, systemUser, 'Pengajuan disetujui dan dicatat', '${rp(r.amount)} keluar dari ${fund.name}');
+      if (requester.userId != null) {
+        _notify([requester.userId!], r.fundId, 'Pengajuan disetujui', '${rp(r.amount)} "${r.reason}" disetujui dan tercatat di buku kas.');
+      }
+      _commit();
+      return const OpResult.done('Disetujui. Pengeluaran tercatat di buku kas.');
+    }
+    _commit();
+    return OpResult.done('Persetujuanmu tercatat (${approvalCount(r)}/${neededApprovals(r)}).');
+  }
+
+  OpResult correctTxn(String txnId, String reason) {
+    final t = txnById(txnId)!;
+    if (!canManage(t.fundId)) return const OpResult.fail('Hanya pengelola kas yang bisa membuat koreksi.');
+    if (t.corrected || t.correctionOf != null) return const OpResult.fail('Transaksi ini sudah dikoreksi atau merupakan koreksi.');
+    if (reason.trim().isEmpty) return const OpResult.fail('Tuliskan alasan koreksi.');
+    if (t.dir == TxnDir.masuk && balance(t.fundId) < t.amount) {
+      return const OpResult.fail('Saldo tidak cukup untuk membalik pemasukan ini.');
+    }
+    t.corrected = true;
+    txns.add(Txn(
+      id: newId(),
+      fundId: t.fundId,
+      dir: t.dir == TxnDir.masuk ? TxnDir.keluar : TxnDir.masuk,
+      amount: t.amount,
+      source: 'koreksi',
+      sourceId: t.id,
+      category: t.category,
+      date: DateTime.now(),
+      note: 'Koreksi: ${t.note} (${reason.trim()})',
+      createdBy: currentUserId!,
+      correctionOf: t.id,
+      createdAt: DateTime.now(),
+    ));
+    _log(t.fundId, currentUserId!, 'Membuat transaksi koreksi', '${rp(t.amount)} · ${t.note} · alasan: ${reason.trim()}');
+    _commit();
+    return const OpResult.done('Transaksi koreksi dibuat. Riwayat asli tetap tersimpan.');
+  }
+
+  // ============================================================ compliance & reminders
+
+  ComplianceData compliance(String fundId, String planId) {
+    final members = membersOf(fundId);
+    final planBills = bills.where((b) => b.planId == planId).toList();
+    final periodMap = <int, Period>{};
+    for (final b in planBills) {
+      periodMap.putIfAbsent(b.periodIndex, () => Period(b.periodIndex, b.period, b.due));
+    }
+    final periods = periodMap.values.toList()..sort((a, b) => a.index.compareTo(b.index));
+    final cells = <String, Bill>{for (final b in planBills) '${b.membershipId}|${b.periodIndex}': b};
+    final today = dateOnly(DateTime.now());
+    var due = 0, paid = 0, arrears = 0;
+    final lateMembers = <String>{};
+    for (final b in planBills) {
+      if (!members.any((m) => m.id == b.membershipId)) continue;
+      final s = statusOf(b);
+      if (s == BillStatus.waived) continue;
+      if (!dateOnly(b.due).isAfter(today)) {
+        due++;
+        if (s == BillStatus.paid) paid++;
+      }
+      if (s == BillStatus.overdue) {
+        arrears += b.amount;
+        lateMembers.add(b.membershipId);
+      }
+    }
+    return ComplianceData(
+      members: members,
+      periods: periods,
+      cells: cells,
+      dueCount: due,
+      paidCount: paid,
+      lateMembers: lateMembers.length,
+      arrearsTotal: arrears,
+    );
+  }
+
+  /// Pesan siap kirim ke grup WhatsApp, berisi anggota yang masih punya tagihan.
+  String reminderText(String fundId) {
+    final fund = fundById(fundId)!;
+    final buf = StringBuffer('Halo semua! Pengingat iuran *${fund.name}*:\n');
+    var any = false;
+    for (final m in membersOf(fundId)) {
+      final open = openBillsOfMember(m.id).where((b) => !dateOnly(b.due).isAfter(dateOnly(DateTime.now()).add(const Duration(days: 1)))).toList();
+      if (open.isEmpty) continue;
+      any = true;
+      final total = open.fold(0, (s, b) => s + b.amount);
+      buf.writeln('- ${m.displayName}: ${open.map((b) => b.period).join(', ')} (${rp(total)})');
+    }
+    if (!any) return 'Semua anggota ${fund.name} sudah lunas. Terima kasih!';
+    if (fund.paymentInfo.isNotEmpty) buf.writeln('\nPembayaran: ${fund.paymentInfo}');
+    buf.write('\nBayar dan unggah bukti lewat aplikasi KASIN ya (kode kas: ${fund.inviteCode}). Terima kasih!');
+    return buf.toString();
+  }
+
+  OpResult sendReminders(String fundId) {
+    if (!canManage(fundId)) return const OpResult.fail('Hanya pengelola kas yang bisa mengirim pengingat.');
+    final fund = fundById(fundId)!;
+    var count = 0;
+    for (final m in membersOf(fundId)) {
+      if (m.userId == null) continue;
+      final open = openBillsOfMember(m.id);
+      if (open.isEmpty) continue;
+      count++;
+      _notify([m.userId!], fundId, 'Pengingat dari bendahara',
+          '${fund.name}: ${open.length} tagihan belum dibayar, total ${rp(open.fold(0, (s, b) => s + b.amount))}.');
+    }
+    _log(fundId, currentUserId!, 'Mengirim pengingat', '$count anggota');
+    _commit();
+    return OpResult.done(count == 0 ? 'Tidak ada anggota berakun yang menunggak.' : 'Pengingat dikirim ke $count anggota.');
+  }
+
+  // ============================================================ target
+
+  TargetInfo? targetInfo(String fundId) {
+    final f = fundById(fundId);
+    if (f == null || f.mode != FundMode.target || f.targetAmount == null || f.targetDate == null) return null;
+    final fundTxns = txns.where((t) => t.fundId == fundId);
+    final corrections = <String>{for (final t in fundTxns) if (t.correctionOf != null) t.correctionOf!};
+    final collected = fundTxns
+        .where((t) => t.dir == TxnDir.masuk && t.correctionOf == null && !corrections.contains(t.id))
+        .fold(0, (s, t) => s + t.amount);
+    final now = DateTime.now();
+    final target = f.targetAmount!;
+    final remaining = max(0, target - collected);
+    final elapsedDays = max(7, now.difference(f.createdAt).inDays);
+    final weeklyRate = (collected / (elapsedDays / 7)).round();
+    final daysLeft = dateOnly(f.targetDate!).difference(dateOnly(now)).inDays;
+    final weeksLeft = max(1.0, daysLeft / 7);
+    final reached = remaining == 0;
+    DateTime? predicted;
+    if (reached) {
+      predicted = now;
+    } else if (weeklyRate > 0) {
+      predicted = now.add(Duration(days: (remaining / weeklyRate * 7).ceil()));
+    }
+    final neededPerWeek = (remaining / weeksLeft).ceil();
+    final memberCount = max(1, membersOf(fundId).length);
+    final perMember = (neededPerWeek / memberCount).ceil();
+    final extra = max(0, ((neededPerWeek - weeklyRate) / memberCount).ceil());
+    return TargetInfo(
+      target: target,
+      collected: collected,
+      remaining: remaining,
+      deadline: f.targetDate!,
+      weeklyRate: weeklyRate,
+      predicted: predicted,
+      neededPerWeek: neededPerWeek,
+      neededPerMemberPerWeek: perMember,
+      extraPerMemberPerWeek: extra,
+      daysLeft: daysLeft,
+      reached: reached,
+      onTrack: reached || (predicted != null && !predicted.isAfter(f.targetDate!)),
+    );
+  }
+
+  // ============================================================ reports
+
+  ReportData report(String fundId, DateTime from, DateTime to) {
+    final all = txnsOf(fundId);
+    final opening = all.where((t) => t.date.isBefore(from)).fold(0, (s, t) => s + t.signed);
+    final inRange = all.where((t) => !t.date.isBefore(from) && t.date.isBefore(to)).toList();
+    var totalIn = 0, totalOut = 0;
+    final inBy = <String, int>{}, outBy = <String, int>{};
+    for (final t in inRange) {
+      if (t.dir == TxnDir.masuk) {
+        totalIn += t.amount;
+        inBy[t.category] = (inBy[t.category] ?? 0) + t.amount;
+      } else {
+        totalOut += t.amount;
+        outBy[t.category] = (outBy[t.category] ?? 0) + t.amount;
+      }
+    }
+    final active = membersOf(fundId).map((m) => m.id).toSet();
+    final today = dateOnly(DateTime.now());
+    var due = 0, paid = 0;
+    for (final b in bills.where((b) => b.fundId == fundId && active.contains(b.membershipId))) {
+      if (b.due.isBefore(from) || !b.due.isBefore(to) || dateOnly(b.due).isAfter(today)) continue;
+      final s = statusOf(b);
+      if (s == BillStatus.waived) continue;
+      due++;
+      if (s == BillStatus.paid) paid++;
+    }
+    return ReportData(
+      opening: opening,
+      totalIn: totalIn,
+      totalOut: totalOut,
+      inByCategory: inBy,
+      outByCategory: outBy,
+      billsDue: due,
+      billsPaid: paid,
+      txns: inRange,
+    );
+  }
+
+  /// Saldo di akhir setiap minggu, dari yang paling lama ke hari ini.
+  List<int> balanceSeries(String fundId, {int weeks = 8}) {
+    final today = dateOnly(DateTime.now()).add(const Duration(days: 1));
+    final list = <int>[];
+    for (var i = weeks - 1; i >= 0; i--) {
+      final cut = today.subtract(Duration(days: 7 * i));
+      list.add(txns.where((t) => t.fundId == fundId && t.date.isBefore(cut)).fold(0, (s, t) => s + t.signed));
+    }
+    return list;
+  }
+
+  String reportShareText(String fundId, String periodLabel, ReportData r) {
+    final f = fundById(fundId)!;
+    final buf = StringBuffer('*Laporan ${f.name}*\nPeriode: $periodLabel\n\n')
+      ..writeln('Saldo awal: ${rp(r.opening)}')
+      ..writeln('Pemasukan: ${rp(r.totalIn)}')
+      ..writeln('Pengeluaran: ${rp(r.totalOut)}')
+      ..writeln('Saldo akhir: ${rp(r.closing)}');
+    if (r.outByCategory.isNotEmpty) {
+      buf.writeln('\nPengeluaran per kategori:');
+      for (final e in r.outByCategory.entries) {
+        buf.writeln('- ${e.key}: ${rp(e.value)}');
+      }
+    }
+    if (r.billsDue > 0) buf.writeln('\nKepatuhan iuran: ${(r.compliance * 100).round()}%');
+    buf.write('\nDetail transaksi dan bukti bisa dilihat di aplikasi KASIN.');
+    return buf.toString();
+  }
+
+  // ============================================================ demo data
+
+  void _seed() {
+    final now = DateTime.now();
+    final today = dateOnly(now);
+    DateTime d(int days, [int hour = 10]) => DateTime(today.year, today.month, today.day + days, hour);
+
+    final rina = AppUser(id: newId(), name: 'Rina Lestari', email: 'rina@kasin.id', phone: '081234567801', password: '123456');
+    final dimas = AppUser(id: newId(), name: 'Dimas Pratama', email: 'dimas@kasin.id', phone: '081234567802', password: '123456');
+    final andi = AppUser(id: newId(), name: 'Andi Saputra', email: 'andi@kasin.id', phone: '081234567803', password: '123456');
+    users.addAll([rina, dimas, andi]);
+
+    Membership join(Fund f, AppUser? u, String name, Role role, DateTime at) {
+      final m = Membership(id: newId(), fundId: f.id, userId: u?.id, displayName: u?.name ?? name, role: role, joinedAt: at);
+      memberships.add(m);
+      return m;
+    }
+
+    void pay(Membership m, List<int> idx, {String? planId, PayMethod method = PayMethod.transfer, required String by}) {
+      final list = bills.where((b) => b.membershipId == m.id && idx.contains(b.periodIndex) && (planId == null || b.planId == planId)).toList();
+      for (final b in list) {
+        final at = DateTime(b.due.year, b.due.month, b.due.day - 1, 19);
+        final p = Payment(id: newId(), fundId: m.fundId, membershipId: m.id, amount: b.amount, method: method, billIds: [b.id], createdAt: at);
+        payments.add(p);
+        _approvePayment(p, by, at: at);
+      }
+    }
+
+    void spend(Fund f, int amount, String cat, String note, int daysAgo, AppUser by, {TxnDir dir = TxnDir.keluar, String source = 'expense'}) {
+      final at = d(-daysAgo, 14);
+      txns.add(Txn(id: newId(), fundId: f.id, dir: dir, amount: amount, source: source, category: cat, date: at, note: note, createdBy: by.id, createdAt: at));
+      _log(f.id, by.id, dir == TxnDir.keluar ? 'Mencatat pengeluaran' : 'Mencatat pemasukan', '${rp(amount)} · $cat · $note', at: at);
+    }
+
+    // ---- 1. Kas Kelas SI-3 (Rina bendahara/pemilik, Dimas penyetuju)
+    final kelasT = templateOf('kelas');
+    final kelas = _createFundRaw(
+      ownerUserId: rina.id,
+      name: 'Kas Kelas SI-3',
+      template: 'kelas',
+      mode: FundMode.rutin,
+      color: kelasT.color,
+      description: 'Kas mingguan kelas Sistem Informasi 3 untuk kegiatan dan kebutuhan bersama.',
+      approvalThreshold: 100000,
+      quorum: Quorum.single,
+      graceDays: 2,
+      paymentInfo: 'BCA 1234567890 a.n. Rina Lestari (atau QRIS kelas)',
+      categories: kelasT.categories,
+      planName: 'Kas mingguan',
+      planAmount: 10000,
+      planFreq: Freq.weekly,
+      planStart: d(-31),
+      at: d(-35),
+    );
+    final kRina = memberships.firstWhere((m) => m.fundId == kelas.id);
+    final kDimas = join(kelas, dimas, '', Role.approver, d(-35));
+    final kAndi = join(kelas, andi, '', Role.member, d(-35));
+    final guests = ['Budi Santoso', 'Citra Ayu', 'Eka Wijaya', 'Fajar Nugroho', 'Gita Maharani', 'Hana Putri', 'Ilham Akbar']
+        .map((n) => join(kelas, null, n, Role.member, d(-35)))
+        .toList();
+    _generateBills();
+    pay(kRina, [0, 1, 2, 3, 4], method: PayMethod.tunai, by: rina.id);
+    pay(kDimas, [0, 1, 2, 3, 4], by: rina.id);
+    pay(kAndi, [0, 1, 2, 3], by: rina.id);
+    pay(guests[0], [0, 1, 2, 3, 4], method: PayMethod.tunai, by: rina.id);
+    pay(guests[1], [0, 1, 2, 3, 4], by: rina.id);
+    pay(guests[2], [0, 1], method: PayMethod.tunai, by: rina.id);
+    pay(guests[3], [0, 1, 2], method: PayMethod.tunai, by: rina.id);
+    pay(guests[4], [0, 1, 2, 3, 4], by: rina.id);
+    pay(guests[5], [0, 1, 2, 3], method: PayMethod.tunai, by: rina.id);
+    pay(guests[6], [0, 1, 2, 3], method: PayMethod.tunai, by: rina.id);
+    // Andi sudah kirim bukti minggu ke-5, menunggu verifikasi.
+    final andiBill = bills.firstWhere((b) => b.membershipId == kAndi.id && b.periodIndex == 4);
+    final andiPay = Payment(
+      id: newId(),
+      fundId: kelas.id,
+      membershipId: kAndi.id,
+      amount: andiBill.amount,
+      method: PayMethod.transfer,
+      billIds: [andiBill.id],
+      note: 'Transfer dari BRI, maaf telat',
+      createdAt: d(-1, 20),
+    );
+    payments.add(andiPay);
+    andiBill.status = BillStatus.pending;
+    andiBill.paymentId = andiPay.id;
+    _log(kelas.id, andi.id, 'Mengirim pembayaran', 'Andi Saputra · ${rp(10000)} · Transfer', at: d(-1, 20));
+
+    spend(kelas, 45000, 'Perlengkapan', 'Spidol, penghapus, dan tinta', 20, rina);
+    spend(kelas, 30000, 'Fotokopi', 'Fotokopi modul praktikum basis data', 12, rina);
+    // Pengajuan yang sudah disetujui
+    final bunga = _newRequest(fundId: kelas.id, requester: kRina, amount: 120000, category: 'Kegiatan', reason: 'Bunga dan kue untuk dosen wali yang pensiun', at: d(-9, 9));
+    bunga.approvals.add(Approval(membershipId: kDimas.id, approve: true, at: d(-9, 13)));
+    _finalizeRequest(bunga, dimas.id, at: d(-9, 13));
+    _log(kelas.id, rina.id, 'Mengajukan pengeluaran', '${rp(120000)} · Kegiatan · ${bunga.reason}', at: d(-9, 9));
+    _log(kelas.id, dimas.id, 'Menyetujui pengajuan', '${rp(120000)} · ${bunga.reason}', at: d(-9, 13));
+    // Pengajuan yang menunggu Dimas
+    _newRequest(fundId: kelas.id, requester: kRina, amount: 150000, category: 'Konsumsi', reason: 'Konsumsi rapat persiapan makrab kelas', at: d(-1, 15));
+    _log(kelas.id, rina.id, 'Mengajukan pengeluaran', '${rp(150000)} · Konsumsi · Konsumsi rapat persiapan makrab kelas', at: d(-1, 15));
+    _notify([dimas.id], kelas.id, 'Pengajuan perlu persetujuan', 'Rina Lestari mengajukan ${rp(150000)} untuk "Konsumsi rapat persiapan makrab kelas".', at: d(-1, 15));
+
+    // ---- 2. Kas Cybernetix (Dimas pemilik, Andi penyetuju, Rina anggota)
+    final orgT = templateOf('organisasi');
+    final org = _createFundRaw(
+      ownerUserId: dimas.id,
+      name: 'Kas Cybernetix',
+      template: 'organisasi',
+      mode: FundMode.rutin,
+      color: orgT.color,
+      description: 'Kas UKM Cybernetix untuk workshop, lomba, dan kegiatan rutin.',
+      approvalThreshold: 200000,
+      quorum: Quorum.majority,
+      graceDays: 3,
+      paymentInfo: 'Mandiri 1400012345678 a.n. Dimas Pratama',
+      categories: orgT.categories,
+      planName: 'Iuran bulanan',
+      planAmount: 20000,
+      planFreq: Freq.monthly,
+      planStart: DateTime(today.year, today.month - 3, 5),
+      at: DateTime(today.year, today.month - 3, 1),
+    );
+    final oDimas = memberships.firstWhere((m) => m.fundId == org.id);
+    final oAndi = join(org, andi, '', Role.approver, DateTime(today.year, today.month - 3, 1));
+    final oRina = join(org, rina, '', Role.member, DateTime(today.year, today.month - 3, 1));
+    final oGuests = ['Laras Sekar', 'Maya Anggraini', 'Nanda Firmansyah', 'Oki Ramadhan', 'Putra Wibowo']
+        .map((n) => join(org, null, n, Role.member, DateTime(today.year, today.month - 3, 1)))
+        .toList();
+    _generateBills();
+    final orgPlan = plans.firstWhere((p) => p.fundId == org.id);
+    final pastIdx = bills.where((b) => b.planId == orgPlan.id && b.due.isBefore(today)).map((b) => b.periodIndex).toSet().toList()..sort();
+    pay(oDimas, pastIdx, method: PayMethod.tunai, by: dimas.id);
+    pay(oAndi, pastIdx, by: dimas.id);
+    pay(oRina, pastIdx.where((i) => i < pastIdx.length - 1).toList(), by: dimas.id);
+    for (var g = 0; g < oGuests.length; g++) {
+      pay(oGuests[g], pastIdx.where((i) => g < 3 || i < pastIdx.length - 1).toList(), method: PayMethod.tunai, by: dimas.id);
+    }
+    final jersey = BillingPlan(id: newId(), fundId: org.id, name: 'Patungan jersey', amount: 85000, freq: Freq.once, start: d(5));
+    plans.add(jersey);
+    _log(org.id, dimas.id, 'Menambah pos tagihan', 'Patungan jersey · ${rp(85000)} sekali', at: d(-3));
+    spend(org, 300000, 'Acara', 'Sponsor workshop keamanan siber', 25, dimas, dir: TxnDir.masuk, source: 'other');
+    spend(org, 150000, 'Acara', 'Sewa ruang workshop', 18, dimas);
+    spend(org, 60000, 'Konsumsi', 'Air mineral dan snack rapat', 6, dimas);
+
+    // ---- 3. Liburan Bali 2027 (Andi pemilik, target)
+    final libT = templateOf('liburan');
+    final lib = _createFundRaw(
+      ownerUserId: andi.id,
+      name: 'Liburan Bali 2027',
+      template: 'liburan',
+      mode: FundMode.target,
+      color: libT.color,
+      description: 'Tabungan bersama liburan ke Bali setelah UAS.',
+      approvalThreshold: 500000,
+      quorum: Quorum.majority,
+      graceDays: 3,
+      targetAmount: 12000000,
+      targetDate: d(180),
+      paymentInfo: 'BNI 0987654321 a.n. Andi Saputra',
+      categories: libT.categories,
+      planName: 'Setoran mingguan',
+      planAmount: 120000,
+      planFreq: Freq.weekly,
+      planStart: d(-56),
+      at: d(-56),
+    );
+    final lAndi = memberships.firstWhere((m) => m.fundId == lib.id);
+    final lRina = join(lib, rina, '', Role.approver, d(-56));
+    final lDimas = join(lib, dimas, '', Role.member, d(-56));
+    final lSinta = join(lib, null, 'Sinta Dewi', Role.member, d(-56));
+    _generateBills();
+    pay(lAndi, [0, 1, 2, 3, 4, 5, 6, 7], by: andi.id);
+    pay(lRina, [0, 1, 2, 3, 4, 5], by: andi.id);
+    pay(lDimas, [0, 1, 2, 3, 4], by: andi.id);
+    pay(lSinta, [0, 1, 2, 3], method: PayMethod.tunai, by: andi.id);
+
+    // ---- 4. Kas pribadi Rina
+    final priT = templateOf('pribadi');
+    final pri = _createFundRaw(
+      ownerUserId: rina.id,
+      name: 'Kas Pribadi',
+      template: 'pribadi',
+      mode: FundMode.bebas,
+      color: priT.color,
+      description: 'Catatan uang saku bulanan.',
+      categories: priT.categories,
+      at: d(-28),
+    );
+    spend(pri, 1500000, 'Gaji / uang saku', 'Uang saku bulan ini', 27, rina, dir: TxnDir.masuk, source: 'other');
+    spend(pri, 350000, 'Makan', 'Makan siang dua minggu', 14, rina);
+    spend(pri, 120000, 'Transportasi', 'Isi saldo e-money', 10, rina);
+    spend(pri, 85000, 'Belanja', 'Buku pemrograman Flutter', 4, rina);
+
+    _generateBills();
+    // Tandai pengingat lama sebagai terkirim agar notifikasi demo tidak membanjir.
+    for (final b in bills) {
+      if (b.due.isBefore(d(-4))) {
+        b.remindedDue = true;
+        b.remindedLate = true;
+      }
+    }
+    for (final u in users) {
+      _notify([u.id], null, 'Selamat datang di KASIN', 'Ini data demo. Coba masuk dengan akun lain untuk melihat peran yang berbeda.', at: d(-30), read: true);
+    }
+  }
+}
