@@ -57,7 +57,7 @@ void main() {
     s = s.replaceAll(RegExp(r'\n[ \t]*<!-- kasin-splash-html:start -->[\s\S]*?<!-- kasin-splash-html:end -->'), '');
     // Pratinjau saat link dibagikan (WhatsApp, Instagram, Telegram, dll.)
     s = s.replaceAll(RegExp(r'[ \t]*<!-- kasin-og:start -->[\s\S]*?<!-- kasin-og:end -->\n'), '');
-    s = s.replaceFirst('</head>', '$_ogMeta</head>');
+    s = s.replaceFirstMapped(RegExp(r'<head[^>]*>\n?'), (m) => '${m[0]}$_ogMeta');
     s = s.replaceFirst('</head>', '$_webSplashStyle</head>');
     s = s.replaceFirstMapped(RegExp(r'<body[^>]*>'), (m) => '${m[0]}\n$_webSplashHtml');
     return s;
@@ -97,16 +97,18 @@ const _ogMeta = """
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="KASIN">
   <meta property="og:title" content="KASIN · Sistem Manajemen Keuangan Kolektif">
-  <meta property="og:description" content="Kelola kas kelas, organisasi, keluarga, dan komunitas secara transparan: tagihan iuran otomatis, verifikasi pembayaran, persetujuan pengeluaran, serta laporan dan log audit.">
+  <meta property="og:description" content="Kas bersama yang transparan: tagihan iuran otomatis, verifikasi pembayaran, serta laporan untuk kelas dan komunitas.">
   <meta property="og:url" content="$_siteUrl">
-  <meta property="og:image" content="${_siteUrl}og-image.jpg">
+  <meta property="og:image" content="${_siteUrl}og-kasin.jpg">
+  <meta property="og:image:secure_url" content="${_siteUrl}og-kasin.jpg">
+  <meta property="og:image:alt" content="Logo KASIN">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="1200">
   <meta property="og:image:type" content="image/jpeg">
   <meta property="og:locale" content="id_ID">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="KASIN · Sistem Manajemen Keuangan Kolektif">
-  <meta name="twitter:image" content="${_siteUrl}og-image.jpg">
+  <meta name="twitter:image" content="${_siteUrl}og-kasin.jpg">
   <meta name="theme-color" content="#D61F69">
   <!-- kasin-og:end -->
 """;
