@@ -184,3 +184,30 @@ Saat membuat kas, aktifkan **Sudah ada uang kas sebelumnya?** lalu isi jumlah da
 
 - **Reimburse**: sudah belanja pakai uang sendiri, lampirkan nota, penyetuju menyetujui, uang diganti.
 - **Minta dana dulu**: belum belanja, minta uang di depan. Setelah disetujui dan uang diberikan, peminta **melaporkan nota** dan nominal terpakai. Kalau ada sisa, bendahara menandai **Sisa sudah diterima** dan sisa itu masuk lagi ke kas. Kalau 3 hari belum lapor, ada pengingat.
+
+## Kenapa akun hilang setiap kali `flutter run`?
+
+`flutter run -d chrome` membuka Chrome **profil sementara** yang dihapus setiap kali ditutup, jadi data (akun, kas) ikut hilang. Supaya data tetap ada:
+
+```
+flutter run -d web-server --web-port 5000
+```
+lalu buka **http://localhost:5000** di Chrome biasa kamu. Data tersimpan di Chrome itu. Setelah mengubah kode, tekan `R` di terminal lalu refresh halaman.
+
+Catatan: data KASIN saat ini tersimpan di perangkat masing-masing (belum ada server). Akun yang dibuat di laptop belum muncul di HP.
+
+## Database online (Firebase) — akun & data tersimpan di semua perangkat
+
+Tanpa pengaturan ini KASIN berjalan **lokal** (data hanya di perangkat itu). Dengan Firebase, akun, kas, tagihan, riwayat, log audit, notifikasi, dan foto bukti tersimpan online, dan perubahan langsung muncul di HP lain. Semuanya muat di paket gratis (Spark), tanpa kartu kredit.
+
+1. Buka https://console.firebase.google.com → **Create a project** → nama `kasin` → Google Analytics boleh dimatikan → **Create project**.
+2. **Build → Authentication → Get started → Sign-in method → Email/Password** → aktifkan → **Save**.
+3. **Build → Firestore Database → Create database** → lokasi `asia-southeast2 (Jakarta)` → **Start in production mode** → **Create**.
+4. Tab **Rules** → hapus isinya, tempel seluruh isi `firebase/firestore.rules` → **Publish**.
+5. ⚙️ **Project settings → General → Your apps → ikon Web `</>`** → nickname `KASIN Web` → **Register app**. Salin nilai `apiKey`, `authDomain`, `projectId`, `messagingSenderId`, `appId` ke `lib/config.dart`.
+6. (Untuk APK) di halaman yang sama **Add app → Android**, package `com.example.kasin` → Register → salin **App ID** Android ke `kFirebaseAndroidAppId`. File `google-services.json` tidak perlu dipasang.
+7. `flutter pub get`, lalu jalankan.
+
+Cara kerja: data satu kas disimpan sebagai satu dokumen `funds/{id}`. Setiap simpan memakai nomor versi lewat transaksi; kalau dua orang menyimpan bersamaan, perubahan digabung per item. Aturan Firestore memastikan hanya anggota kas yang bisa membaca/mengubah kasnya, dan orang luar hanya bisa masuk lewat kode undangan. Foto bukti disimpan sebagai teks di Firestore (maks ±700 KB per foto), jadi tidak perlu Firebase Storage yang berbayar.
+
+Catatan: nilai `apiKey` dkk. memang aman ditaruh di aplikasi; keamanannya dijaga oleh aturan Firestore.

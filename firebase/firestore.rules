@@ -1,0 +1,56 @@
+rules_version = '2';
+
+// KASIN · aturan keamanan Firestore
+// Tempel SELURUH isi file ini di Firebase console → Firestore Database → Rules → Publish.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function uid() { return request.auth.uid; }
+    function memberOf(fid) {
+      return signedIn() && uid() in get(/databases/$(database)/documents/funds/$(fid)).data.member_ids;
+    }
+
+    // Satu dokumen = satu kas lengkap. Hanya anggota yang bisa membaca & mengubah.
+    match /funds/{fid} {
+      allow read: if signedIn() && uid() in resource.data.member_ids;
+      allow create: if signedIn() && request.resource.data.member_ids == [uid()];
+      allow update: if signedIn() && (
+        // anggota mengubah isi kas, tapi tidak boleh mengubah daftar anggota
+        (uid() in resource.data.member_ids
+          && request.resource.data.member_ids == resource.data.member_ids)
+        ||
+        // bukan anggota: hanya boleh menambahkan dirinya sendiri dengan kode undangan yang benar
+        (!(uid() in resource.data.member_ids)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['member_ids', 'last_join_code'])
+          && request.resource.data.member_ids.hasAll(resource.data.member_ids)
+          && request.resource.data.member_ids.size() == resource.data.member_ids.size() + 1
+          && uid() in request.resource.data.member_ids
+          && get(/databases/$(database)/documents/invites/$(request.resource.data.last_join_code)).data.fundId == fid)
+      );
+    }
+
+    // Kode undangan → id kas. Hanya bisa dibaca kalau tahu kodenya (tidak bisa didaftar).
+    match /invites/{code} {
+      allow get: if signedIn();
+      allow create, update: if memberOf(request.resource.data.fundId);
+      allow delete: if memberOf(resource.data.fundId);
+    }
+
+    match /profiles/{userId} {
+      allow read: if signedIn();
+      allow write: if signedIn() && uid() == userId;
+    }
+
+    match /notifs/{id} {
+      allow read, update, delete: if signedIn() && resource.data.user_id == uid();
+      allow create: if signedIn();
+    }
+
+    // Foto bukti / nota / QRIS (disimpan sebagai teks base64, maks ~700 KB)
+    match /proofs/{id} {
+      allow read: if signedIn();
+      allow create: if signedIn() && request.resource.data.owner == uid();
+    }
+  }
+}

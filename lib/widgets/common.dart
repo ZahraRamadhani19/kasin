@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
@@ -9,6 +10,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../data/badges.dart';
 import '../models/models.dart';
+import '../services/cloud.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import '../utils/format.dart';
@@ -91,12 +93,22 @@ Future<String?> pickProof(BuildContext context, {bool camera = false}) async {
   try {
     final file = await ImagePicker().pickImage(
       source: camera ? ImageSource.camera : ImageSource.gallery,
-      maxWidth: 1600,
-      imageQuality: 75,
+      maxWidth: Cloud.enabled ? 1100 : 1600,
+      imageQuality: Cloud.enabled ? 60 : 75,
     );
-    return file?.path;
+    if (file == null) return null;
+    if (Cloud.enabled && Cloud.instance.uid != null) {
+      // database online: unggah foto supaya bisa dilihat dari HP lain
+      if (context.mounted) toast(context, 'Mengunggah foto...');
+      final bytes = await file.readAsBytes();
+      final ext = file.name.toLowerCase().endsWith('.png') ? 'png' : 'jpg';
+      final url = await Cloud.instance.uploadProof(bytes, ext);
+      if (url == null && context.mounted) toast(context, 'Foto gagal diunggah.');
+      return url;
+    }
+    return file.path;
   } catch (e) {
-    if (context.mounted) toast(context, 'Tidak bisa membuka galeri: $e');
+    if (context.mounted) toast(context, 'Foto gagal diproses: $e');
     return null;
   }
 }
@@ -523,10 +535,28 @@ class ProgressBar extends StatelessWidget {
 // ================================================================ proof images
 
 /// Di browser, image_picker memberi alamat blob, bukan path file.
-Widget proofImage(String path, {BoxFit? fit}) =>
-    kIsWeb ? Image.network(path, fit: fit) : Image.file(File(path), fit: fit);
+Widget proofImage(String path, {BoxFit? fit}) {
+  if (path.startsWith(Cloud.proofPrefix)) {
+    return FutureBuilder<Uint8List?>(
+      future: Cloud.instance.proofBytes(path),
+      builder: (context, snap) {
+        final bytes = snap.data;
+        if (bytes == null) {
+          return Center(
+            child: snap.connectionState == ConnectionState.done
+                ? const Icon(Icons.broken_image_outlined)
+                : const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)),
+          );
+        }
+        return Image.memory(bytes, fit: fit);
+      },
+    );
+  }
+  return kIsWeb || path.startsWith('http') ? Image.network(path, fit: fit) : Image.file(File(path), fit: fit);
+}
 
-bool proofExists(String? path) => path != null && (kIsWeb || File(path).existsSync());
+bool proofExists(String? path) =>
+    path != null && (kIsWeb || path.startsWith('http') || path.startsWith(Cloud.proofPrefix) || File(path).existsSync());
 
 /// Foto bukti. Data demo tidak punya file, jadi ditampilkan sebagai placeholder.
 class ProofThumb extends StatelessWidget {

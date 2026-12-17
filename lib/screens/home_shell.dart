@@ -59,7 +59,30 @@ class _HomeShellState extends State<HomeShell> {
       _NavItem(Icons.notifications_outlined, Icons.notifications_rounded, 'Aktivitas', s.unreadCount),
       const _NavItem(Icons.person_outline_rounded, Icons.person_rounded, 'Profil'),
     ];
-    final body = IndexedStack(index: _index, children: pages);
+    final stack = IndexedStack(index: _index, children: pages);
+    final body = s.syncError == null
+        ? stack
+        : Column(children: [
+            Material(
+              color: fade(kWarn, 0.16),
+              child: InkWell(
+                onTap: s.refresh,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                  child: Row(children: [
+                    const Icon(Icons.cloud_off_rounded, color: kWarn, size: 20),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text('Belum tersambung ke server. Ketuk untuk coba lagi.',
+                          style: TextStyle(color: p.ink, fontWeight: FontWeight.w700, fontSize: 13)),
+                    ),
+                    const Icon(Icons.refresh_rounded, color: kWarn, size: 20),
+                  ]),
+                ),
+              ),
+            ),
+            Expanded(child: stack),
+          ]);
 
     // Tablet dan web: menu di samping.
     if (Screen.isWide(context)) {
@@ -268,7 +291,8 @@ Future<void> showNewFundSheet(BuildContext context) async {
 Future<void> joinFundDialog(BuildContext context) async {
   final code = await askText(context, title: 'Kode kas', hint: 'Contoh: K7MX2P', ok: 'Gabung');
   if (code == null || !context.mounted) return;
-  final r = context.read<AppState>().joinByCode(code);
+  final r = await context.read<AppState>().joinWithCode(code);
+  if (!context.mounted) return;
   if (!r.ok) return showResult(context, r);
   await showCelebration(
     context,

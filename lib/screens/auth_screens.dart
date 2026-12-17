@@ -42,12 +42,63 @@ class _LoginScreenState extends State<LoginScreen> {
   final _password = TextEditingController();
   bool _hide = true;
 
-  void _login() {
-    final r = context.read<AppState>().login(_email.text, _password.text);
+  bool _busy = false;
+
+  Future<void> _login() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    final r = await context.read<AppState>().signIn(_email.text, _password.text);
+    if (!mounted) return;
+    setState(() => _busy = false);
     if (!r.ok) showResult(context, r);
   }
 
+  Widget _recent(BuildContext context) {
+    final s = context.watch<AppState>();
+    final list = s.recentAccounts;
+    if (list.isEmpty) return const SizedBox.shrink();
+    final p = context.pal;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('Pernah masuk di perangkat ini', style: TextStyle(color: p.muted, fontWeight: FontWeight.w700, fontSize: 12.5)),
+        const SizedBox(height: 8),
+        for (final (name, email) in list)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Panel(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              onTap: () => setState(() {
+                _email.text = email;
+                _password.clear();
+              }),
+              child: Row(children: [
+                Avatar(name, radius: 17),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800)),
+                    Text(email, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.muted, fontSize: 12)),
+                  ]),
+                ),
+                if (_email.text.trim().toLowerCase() == email.toLowerCase())
+                  Icon(Icons.check_circle_rounded, color: p.primary)
+                else
+                  IconButton(
+                    tooltip: 'Hapus dari daftar',
+                    visualDensity: VisualDensity.compact,
+                    icon: Icon(Icons.close_rounded, size: 18, color: p.muted),
+                    onPressed: () => s.forgetRecent(email),
+                  ),
+              ]),
+            ),
+          ),
+      ]),
+    );
+  }
+
   List<Widget> _form(BuildContext context) => [
+        _recent(context),
         TextField(
           controller: _email,
           keyboardType: TextInputType.emailAddress,
@@ -72,8 +123,10 @@ class _LoginScreenState extends State<LoginScreen> {
         PressScale(
           child: FilledButton(
             style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(56)),
-            onPressed: _login,
-            child: const Text('Masuk', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+            onPressed: _busy ? null : _login,
+            child: _busy
+                ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.6, color: Colors.white))
+                : const Text('Masuk', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
           ),
         ),
         const SizedBox(height: 6),
@@ -86,6 +139,7 @@ class _LoginScreenState extends State<LoginScreen> {
             ),
           ]),
         ),
+        if (!context.read<AppState>().cloud) ...[
         const SizedBox(height: 4),
         Row(children: [
           Expanded(child: Divider(color: context.pal.line)),
@@ -97,6 +151,7 @@ class _LoginScreenState extends State<LoginScreen> {
         ]),
         const SizedBox(height: 16),
         const Center(child: GoogleLoginButton()),
+        ],
       ];
 
   Widget _header(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -271,12 +326,6 @@ class _Feature extends StatelessWidget {
   }
 }
 
-const _trustRegister = Wrap(alignment: WrapAlignment.center, spacing: 8, runSpacing: 8, children: [
-  TrustChip(Icons.lock_rounded, 'Data aman', Color(0xFF16A34A)),
-  TrustChip(Icons.local_fire_department_rounded, 'Streak & lencana', Color(0xFFF97316)),
-  TrustChip(Icons.verified_user_rounded, 'Transparan', Color(0xFF6D28D9)),
-]);
-
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
 
@@ -290,6 +339,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final _phone = TextEditingController();
   final _password = TextEditingController();
   bool _hide = true;
+  bool _busy = false;
 
   @override
   Widget build(BuildContext context) {
@@ -304,7 +354,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
           constraints: const BoxConstraints(maxWidth: 460),
           child: ListView(
             shrinkWrap: true,
-            padding: const EdgeInsets.fromLTRB(24, 90, 24, 32),
+            padding: const EdgeInsets.fromLTRB(24, 72, 24, 32),
             children: [
               FadeSlideIn(
                 child: AuthCard(
@@ -361,26 +411,30 @@ class _RegisterScreenState extends State<RegisterScreen> {
               const SizedBox(height: 24),
               FilledButton(
                 style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(56)),
-                onPressed: () {
-                  final r = context.read<AppState>().register(
-                        name: _name.text,
-                        email: _email.text,
-                        phone: _phone.text,
-                        password: _password.text,
-                      );
-                  if (r.ok) {
-                    Navigator.pop(context);
-                  } else {
-                    showResult(context, r);
-                  }
-                },
+                onPressed: _busy
+                    ? null
+                    : () async {
+                        setState(() => _busy = true);
+                        final r = await context.read<AppState>().signUp(
+                              name: _name.text,
+                              email: _email.text,
+                              phone: _phone.text,
+                              password: _password.text,
+                            );
+                        if (!context.mounted) return;
+                        setState(() => _busy = false);
+                        if (r.ok) {
+                          Navigator.pop(context);
+                          if (!r.message.startsWith('Selamat')) showResult(context, r);
+                        } else {
+                          showResult(context, r);
+                        }
+                      },
                 child: const Text('Daftar sekarang', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
               ),
                   ]),
                 ),
               ),
-              const SizedBox(height: 20),
-              const FadeSlideIn(index: 3, child: _trustRegister),
             ],
           ),
         ),

@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/templates.dart';
 import '../models/models.dart';
+import '../services/cloud.dart';
 import '../services/google_auth.dart';
 import '../utils/format.dart';
 
@@ -182,6 +183,7 @@ class AppState extends ChangeNotifier {
   static const _dbKey = 'kasin_db_v2';
   static const _darkKey = 'kasin_dark';
   static const _sessionKey = 'kasin_session';
+  static const _recentKey = 'kasin_recent_emails';
   static const systemUser = 'system';
 
   final _rng = Random();
@@ -201,10 +203,36 @@ class AppState extends ChangeNotifier {
   String? currentUserId;
   bool darkMode = false;
 
+  // ---- database online
+  bool get cloud => Cloud.enabled;
+  final Map<String, String> _base = {};
+  final Map<String, int> _ver = {};
+  final Map<String, String> _notifBase = {};
+  Future<void> _sync = Future.value();
+  String? syncError;
+
   // ============================================================ lifecycle
 
   Future<void> init() async {
     _prefs = await SharedPreferences.getInstance();
+    darkMode = _prefs!.getBool(_darkKey) ?? false;
+    if (cloud) {
+      try {
+        await Cloud.instance.init();
+        if (Cloud.instance.uid != null) {
+          await _pullAll();
+          currentUserId = Cloud.instance.uid;
+          _startRealtime();
+          _refresh();
+          _queueSync();
+        }
+      } catch (e) {
+        syncError = 'Tidak bisa terhubung ke server: $e';
+      }
+      ready = true;
+      notifyListeners();
+      return;
+    }
     final raw = _prefs!.getString(_dbKey);
     if (raw == null) {
       _seed();
@@ -226,7 +254,13 @@ class AppState extends ChangeNotifier {
   }
 
   /// Dipanggil saat aplikasi dibuka kembali: buat tagihan baru, tandai keterlambatan, kirim pengingat.
-  void refresh() => _commit();
+  void refresh() {
+    if (cloud) {
+      if (currentUserId != null) _catchUp();
+      return;
+    }
+    _commit();
+  }
 
   List<T> _list<T>(Map<String, dynamic> j, String key, T Function(Map<String, dynamic>) f) =>
       (j[key] as List? ?? const []).map((e) => f(Map<String, dynamic>.from(e as Map))).toList();
@@ -271,7 +305,282 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> _save() async {
+    if (cloud) {
+      _queueSync();
+      return;
+    }
     await _prefs?.setString(_dbKey, jsonEncode(_toJson()));
+  }
+
+  // ============================================================ sinkron online
+
+  void _queueSync() {
+    if (currentUserId == null) return;
+    _sync = _sync.then((_) => _pushAll()).catchError((Object e) {
+      syncError = 'Gagal menyimpan ke server, akan dicoba lagi. ($e)';
+      notifyListeners();
+    });
+  }
+
+  List<Map<String, dynamic>> _sortedJson<T>(Iterable<T> items, String Function(T) id, Map<String, dynamic> Function(T) js) {
+    final list = items.toList()..sort((a, b) => id(a).compareTo(id(b)));
+    return [for (final e in list) js(e)];
+  }
+
+  Map<String, dynamic> _docOf(String fid) => {
+        'fund': fundById(fid)!.toJson(),
+        'memberships': _sortedJson(memberships.where((e) => e.fundId == fid), (e) => e.id, (e) => e.toJson()),
+        'plans': _sortedJson(plans.where((e) => e.fundId == fid), (e) => e.id, (e) => e.toJson()),
+        'bills': _sortedJson(bills.where((e) => e.fundId == fid), (e) => e.id, (e) => e.toJson()),
+        'payments': _sortedJson(payments.where((e) => e.fundId == fid), (e) => e.id, (e) => e.toJson()),
+        'txns': _sortedJson(txns.where((e) => e.fundId == fid), (e) => e.id, (e) => e.toJson()),
+        'requests': _sortedJson(requests.where((e) => e.fundId == fid), (e) => e.id, (e) => e.toJson()),
+        'logs': _sortedJson(logs.where((e) => e.fundId == fid), (e) => e.id, (e) => e.toJson()),
+      };
+
+  void _applyDoc(Map<String, dynamic> d) {
+    final f = Fund.fromJson(Map<String, dynamic>.from(d['fund'] as Map));
+    final fid = f.id;
+    funds
+      ..removeWhere((x) => x.id == fid)
+      ..add(f);
+    memberships
+      ..removeWhere((x) => x.fundId == fid)
+      ..addAll(_list(d, 'memberships', Membership.fromJson));
+    plans
+      ..removeWhere((x) => x.fundId == fid)
+      ..addAll(_list(d, 'plans', BillingPlan.fromJson));
+    bills
+      ..removeWhere((x) => x.fundId == fid)
+      ..addAll(_list(d, 'bills', Bill.fromJson));
+    payments
+      ..removeWhere((x) => x.fundId == fid)
+      ..addAll(_list(d, 'payments', Payment.fromJson));
+    txns
+      ..removeWhere((x) => x.fundId == fid)
+      ..addAll(_list(d, 'txns', Txn.fromJson));
+    requests
+      ..removeWhere((x) => x.fundId == fid)
+      ..addAll(_list(d, 'requests', ExpenseRequest.fromJson));
+    logs
+      ..removeWhere((x) => x.fundId == fid)
+      ..addAll(_list(d, 'logs', AuditLog.fromJson));
+  }
+
+  Future<void> _pullAll() async {
+    final docs = await Cloud.instance.fetchDocs();
+    _clear();
+    _base.clear();
+    _ver.clear();
+    _notifBase.clear();
+    for (final row in docs) {
+      final data = Map<String, dynamic>.from(row['data'] as Map);
+      final id = row['id'] as String;
+      _applyDoc(data);
+      _base[id] = canonJson(data);
+      _ver[id] = row['version'] as int;
+    }
+    await _pullPeople();
+    for (final j in await Cloud.instance.fetchNotifs()) {
+      final n = AppNotif.fromJson(j);
+      notifs.add(n);
+      _notifBase[n.id] = canonJson(n.toJson());
+    }
+  }
+
+  Future<void> _pullPeople() async {
+    final me = Cloud.instance.uid;
+    final ids = <String>{if (me != null) me, for (final m in memberships) if (m.userId != null) m.userId!};
+    final rows = await Cloud.instance.profiles(ids);
+    users = [
+      for (final r in rows)
+        AppUser(
+          id: r['id'] as String,
+          name: (r['name'] ?? '').toString(),
+          email: (r['email'] ?? '').toString(),
+          phone: (r['phone'] ?? '').toString(),
+          password: '',
+        ),
+    ];
+    if (me != null && userById(me) == null) {
+      final meta = Cloud.instance.userMeta;
+      final email = Cloud.instance.email ?? '';
+      final name = (meta['name'] ?? '').toString().trim();
+      final phone = (meta['phone'] ?? '').toString().trim();
+      final u = AppUser(id: me, name: name.isEmpty ? email.split('@').first : name, email: email, phone: phone, password: '');
+      users.add(u);
+      await Cloud.instance.upsertProfile(name: u.name, email: u.email, phone: u.phone);
+    }
+  }
+
+  Future<void> _pushAll() async {
+    if (Cloud.instance.uid == null) return;
+    for (final f in List.of(funds)) {
+      await _pushFund(f.id);
+    }
+    final changed = <Map<String, dynamic>>[];
+    for (final n in notifs) {
+      final j = n.toJson();
+      final c = canonJson(j);
+      if (_notifBase[n.id] != c) {
+        changed.add(j);
+        _notifBase[n.id] = c;
+      }
+    }
+    await Cloud.instance.upsertNotifs(changed);
+    notifs.removeWhere((n) => n.userId != currentUserId);
+    if (syncError != null) {
+      syncError = null;
+      notifyListeners();
+    }
+  }
+
+  Future<void> _pushFund(String fid) async {
+    for (var attempt = 0; attempt < 4; attempt++) {
+      final f = fundById(fid);
+      if (f == null) return;
+      final doc = _docOf(fid);
+      final c = canonJson(doc);
+      if (_base[fid] == c) return;
+      final v = _ver[fid];
+      if (v == null) {
+        await Cloud.instance.insertDoc(fid, f.inviteCode, doc);
+        _base[fid] = c;
+        _ver[fid] = 1;
+        return;
+      }
+      if (await Cloud.instance.updateDoc(fid, v, f.inviteCode, doc)) {
+        _base[fid] = c;
+        _ver[fid] = v + 1;
+        return;
+      }
+      // Bentrok: orang lain menyimpan duluan. Gabungkan lalu coba lagi.
+      final remote = await Cloud.instance.fetchDoc(fid);
+      if (remote == null) return;
+      final rdata = Map<String, dynamic>.from(remote['data'] as Map);
+      final base = Map<String, dynamic>.from(jsonDecode(_base[fid]!) as Map);
+      _applyDoc(merge3(base, doc, rdata));
+      _base[fid] = canonJson(rdata);
+      _ver[fid] = remote['version'] as int;
+      notifyListeners();
+    }
+  }
+
+  Future<void> _mergeRemote(String fid) async {
+    final remote = await Cloud.instance.fetchDoc(fid);
+    if (remote == null) return;
+    final v = remote['version'] as int;
+    final known = _ver[fid];
+    if (known != null && v <= known) return;
+    final rdata = Map<String, dynamic>.from(remote['data'] as Map);
+    final base = _base[fid];
+    if (fundById(fid) != null && base != null) {
+      _applyDoc(merge3(Map<String, dynamic>.from(jsonDecode(base) as Map), _docOf(fid), rdata));
+    } else {
+      _applyDoc(rdata);
+    }
+    _base[fid] = canonJson(rdata);
+    _ver[fid] = v;
+    await _pullPeople();
+    notifyListeners();
+    await _pushFund(fid);
+  }
+
+  void _onRemoteDoc(String fid) {
+    _sync = _sync.then((_) => _mergeRemote(fid)).catchError((Object e) {
+      syncError = 'Gagal memuat perubahan terbaru. ($e)';
+      notifyListeners();
+    });
+  }
+
+  void _catchUp() {
+    _sync = _sync.then((_) async {
+      final rows = await Cloud.instance.fetchDocs();
+      for (final row in rows) {
+        final id = row['id'] as String;
+        final v = row['version'] as int;
+        if (_ver[id] == null || v > _ver[id]!) await _mergeRemote(id);
+      }
+      _refresh();
+      notifyListeners();
+      await _pushAll();
+    }).catchError((Object e) {
+      syncError = 'Tidak bisa terhubung ke server. ($e)';
+      notifyListeners();
+    });
+  }
+
+  void _startRealtime() {
+    Cloud.instance.startRealtime(
+      onDoc: _onRemoteDoc,
+      onNotif: (j) {
+        final n = AppNotif.fromJson(j);
+        if (notifs.any((x) => x.id == n.id)) return;
+        notifs.add(n);
+        _notifBase[n.id] = canonJson(n.toJson());
+        notifyListeners();
+      },
+    );
+  }
+
+  Future<OpResult> _afterCloudLogin() async {
+    try {
+      await _pullAll();
+    } catch (e) {
+      return OpResult.fail('Berhasil masuk, tapi data gagal dimuat: $e');
+    }
+    currentUserId = Cloud.instance.uid;
+    final u = currentUser;
+    if (u != null) _rememberAccount(u.email, u.name);
+    _startRealtime();
+    syncError = null;
+    _commit();
+    return OpResult.done('Selamat datang, ${u?.name ?? ''}!');
+  }
+
+  /// Masuk: online kalau database terhubung, lokal kalau belum.
+  Future<OpResult> signIn(String email, String password) async {
+    if (!cloud) return login(email, password);
+    if (email.trim().isEmpty || password.isEmpty) return const OpResult.fail('Isi email dan kata sandi.');
+    final err = await Cloud.instance.signIn(email, password);
+    if (err != null) return OpResult.fail(err);
+    return _afterCloudLogin();
+  }
+
+  Future<OpResult> signUp({required String name, required String email, String phone = '', required String password}) async {
+    if (!cloud) return register(name: name, email: email, phone: phone, password: password);
+    if (name.trim().length < 2) return const OpResult.fail('Nama terlalu pendek.');
+    if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email.trim())) return const OpResult.fail('Format email tidak valid.');
+    if (password.length < 6) return const OpResult.fail('Kata sandi minimal 6 karakter.');
+    final (err, needConfirm) = await Cloud.instance.signUp(email: email, password: password, name: name, phone: phone);
+    if (err != null) return OpResult.fail(err);
+    if (needConfirm) {
+      _rememberAccount(email.trim(), name.trim());
+      notifyListeners();
+      return OpResult.done('Akun dibuat! Buka email ${email.trim()}, klik link konfirmasi, lalu masuk.');
+    }
+    return _afterCloudLogin();
+  }
+
+  /// Gabung kas dengan kode (online: lewat server, supaya kas dari HP lain ikut muncul).
+  Future<OpResult> joinWithCode(String code) async {
+    if (!cloud) return joinByCode(code);
+    if (code.trim().isEmpty) return const OpResult.fail('Masukkan kode kas.');
+    try {
+      await _sync;
+      final fid = await Cloud.instance.joinFund(code);
+      if (fid == null) return const OpResult.fail('Kode kas tidak ditemukan.');
+      final remote = await Cloud.instance.fetchDoc(fid);
+      if (remote == null) return const OpResult.fail('Kas tidak bisa dibuka. Coba lagi.');
+      final rdata = Map<String, dynamic>.from(remote['data'] as Map);
+      _applyDoc(rdata);
+      _base[fid] = canonJson(rdata);
+      _ver[fid] = remote['version'] as int;
+      await _pullPeople();
+    } catch (e) {
+      return OpResult.fail('Tidak bisa terhubung ke server. ($e)');
+    }
+    return joinByCode(code);
   }
 
   void _commit() {
@@ -325,6 +634,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> resetDemo() async {
+    if (cloud) return;
     _clear();
     _seed();
     currentUserId = null;
@@ -493,7 +803,7 @@ class AppState extends ChangeNotifier {
           if (existing.contains(key)) continue;
           existing.add(key);
           bills.add(Bill(
-            id: newId(),
+            id: 'b_${p.id}_${m.id}_$i',
             planId: p.id,
             fundId: p.fundId,
             membershipId: m.id,
@@ -512,6 +822,7 @@ class AppState extends ChangeNotifier {
     for (final b in bills) {
       final m = membershipById(b.membershipId);
       if (m == null || m.userId == null || !m.active) continue;
+      if (cloud && m.userId != currentUserId) continue;
       final fund = fundById(b.fundId);
       if (fund == null || fund.archived) continue;
       final s = statusOf(b);
@@ -581,6 +892,7 @@ class AppState extends ChangeNotifier {
     if (u == null || u.password != password) return const OpResult.fail('Email atau kata sandi salah.');
     currentUserId = u.id;
     _prefs?.setString(_sessionKey, u.id);
+    _rememberAccount(u.email, u.name);
     _commit();
     return OpResult.done('Selamat datang, ${u.name}!');
   }
@@ -613,12 +925,45 @@ class AppState extends ChangeNotifier {
     }
     currentUserId = u.id;
     _prefs?.setString(_sessionKey, u.id);
+    _rememberAccount(u.email, u.name);
     _commit();
     return OpResult.done('Selamat datang, ${u.name}!');
   }
 
+  /// Akun yang pernah masuk di perangkat ini (paling baru di depan): (nama, email).
+  List<(String, String)> get recentAccounts {
+    final raw = _prefs?.getStringList(_recentKey) ?? const <String>[];
+    return [
+      for (final e in raw)
+        if (e.contains('\t')) (e.split('\t')[1], e.split('\t')[0]) else (_nameOf(e), e),
+    ];
+  }
+
+  String _nameOf(String email) => users.where((u) => u.email.toLowerCase() == email.toLowerCase()).firstOrNull?.name ?? email.split('@').first;
+
+  void _rememberAccount(String email, String name) {
+    final list = List<String>.of(_prefs?.getStringList(_recentKey) ?? const <String>[])
+      ..removeWhere((e) => e.split('\t')[0].toLowerCase() == email.toLowerCase())
+      ..insert(0, '$email\t$name');
+    _prefs?.setStringList(_recentKey, list.take(5).toList());
+  }
+
+  void forgetRecent(String email) {
+    final list = List<String>.of(_prefs?.getStringList(_recentKey) ?? const <String>[])
+      ..removeWhere((e) => e.split('\t')[0].toLowerCase() == email.toLowerCase());
+    _prefs?.setStringList(_recentKey, list);
+    notifyListeners();
+  }
+
   void logout() {
     GoogleAuth.instance.signOut();
+    if (cloud) {
+      Cloud.instance.signOut();
+      _clear();
+      _base.clear();
+      _ver.clear();
+      _notifBase.clear();
+    }
     currentUserId = null;
     _prefs?.remove(_sessionKey);
     notifyListeners();
@@ -630,6 +975,7 @@ class AppState extends ChangeNotifier {
     if (name.trim().length < 2) return const OpResult.fail('Nama terlalu pendek.');
     u.name = name.trim();
     u.phone = phone.trim();
+    if (cloud) Cloud.instance.upsertProfile(name: u.name, email: u.email, phone: u.phone);
     for (final m in memberships.where((m) => m.userId == u.id)) {
       m.displayName = u.name;
     }

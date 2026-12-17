@@ -127,6 +127,7 @@ class ProfilePage extends StatelessWidget {
                 ],
               ),
             ),
+            if (!s.cloud)
             ListTile(
               leading: const IconTile(Icons.restart_alt_rounded, color: kWarn, size: 38),
               title: const Text('Reset data demo', style: TextStyle(fontWeight: FontWeight.w700)),
