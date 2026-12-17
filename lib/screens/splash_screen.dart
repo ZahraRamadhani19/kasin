@@ -53,7 +53,10 @@ class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMix
   void _maybeFinish() {
     if (_finished || !_introDone || !widget.ready) return;
     _finished = true;
-    widget.onDone();
+    // jangan panggil onDone saat layar sedang dibangun; tunggu frame selesai
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.onDone();
+    });
   }
 
   @override

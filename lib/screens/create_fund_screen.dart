@@ -11,6 +11,7 @@ import '../widgets/common.dart';
 import '../widgets/decor.dart';
 import '../widgets/money_art.dart';
 import '../widgets/motion.dart';
+import '../widgets/pay_accounts.dart';
 import 'fund_detail_screen.dart';
 
 class CreateFundScreen extends StatefulWidget {
@@ -32,6 +33,7 @@ class _CreateFundScreenState extends State<CreateFundScreen> {
   final _target = TextEditingController(text: '3000000');
   final _members = TextEditingController(text: '5');
   final _payInfo = TextEditingController();
+  List<PayAccount> _accounts = [];
   final _threshold = TextEditingController(text: '100000');
   DateTime _start = DateTime.now();
   DateTime _targetDate = DateTime.now().add(const Duration(days: 120));
@@ -101,6 +103,7 @@ class _CreateFundScreenState extends State<CreateFundScreen> {
       targetAmount: _mode == FundMode.target ? parseRp(_target.text) : null,
       targetDate: _mode == FundMode.target ? _targetDate : null,
       paymentInfo: _payInfo.text,
+      accounts: _accounts,
       typeLabel: _tpl.key == 'lainnya' ? _typeName.text : '',
       iconIndex: _tpl.key == 'lainnya' ? _iconIndex : -1,
       categories: _tpl.categories,
@@ -309,10 +312,7 @@ class _CreateFundScreenState extends State<CreateFundScreen> {
             ]),
           ),
           gap,
-          TextField(
-            controller: _payInfo,
-            decoration: fieldDeco(context, 'Info pembayaran (opsional)', hint: 'Contoh: BCA 1234567890 a.n. Rina'),
-          ),
+          PayAccountsEditor(accounts: _accounts, onChanged: (v) => setState(() => _accounts = v)),
         ]),
       ),
       Step(
@@ -379,6 +379,7 @@ class _CreateFundScreenState extends State<CreateFundScreen> {
             Text('Persetujuan: di atas ${rp(parseRp(_threshold.text))} · ${_quorum.label.toLowerCase()}'),
             Text('Transparansi: ${_transparent ? 'terbuka untuk anggota' : 'hanya pengurus'}'),
             Text('Masa tenggang: $_grace hari'),
+            if (_accounts.isNotEmpty) Text('Tujuan bayar: ${_accounts.map((a) => a.provider).join(', ')}'),
             if (_hasOpening && parseRp(_opening.text) > 0)
               Text('Saldo awal: ${rp(parseRp(_opening.text))} (terkumpul sejak ${fmtDate(_openingDate)})',
                   style: const TextStyle(fontWeight: FontWeight.w700)),

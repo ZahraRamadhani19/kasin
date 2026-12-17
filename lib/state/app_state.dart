@@ -777,14 +777,23 @@ class AppState extends ChangeNotifier {
       };
 
   String _periodLabel(BillingPlan p, int i, DateTime due) => switch (p.freq) {
-        Freq.weekly => 'Minggu ${i + 1}',
-        Freq.biweekly => 'Periode ${i + 1}',
+        Freq.weekly => 'Minggu ${i + 1} (${dayRange(due, due.add(const Duration(days: 6)))})',
+        Freq.biweekly => 'Periode ${i + 1} (${dayRange(due, due.add(const Duration(days: 13)))})',
         Freq.monthly => '${monthName(due.month)} ${due.year}',
         Freq.once => p.name,
       };
 
   /// Tagihan dibuat untuk setiap anggota aktif sampai 7 hari ke depan.
   void _generateBills() {
+    // label lama "Minggu 1" → "Minggu 1 (17–23 Des)" supaya jelas
+    final planMap = {for (final p in plans) p.id: p};
+    for (final b in bills) {
+      final p = planMap[b.planId];
+      if (p == null || (p.freq != Freq.weekly && p.freq != Freq.biweekly)) continue;
+      if (!b.period.startsWith('Minggu ') && !b.period.startsWith('Periode ')) continue;
+      final label = _periodLabel(p, b.periodIndex, b.due);
+      if (b.period != label) b.period = label;
+    }
     final horizon = dateOnly(DateTime.now()).add(const Duration(days: 7));
     final existing = <String>{for (final b in bills) '${b.planId}|${b.membershipId}|${b.periodIndex}'};
     for (final p in plans) {
@@ -1010,6 +1019,7 @@ class AppState extends ChangeNotifier {
     String paymentInfo = '',
     String typeLabel = '',
     int iconIndex = -1,
+    List<PayAccount> accounts = const [],
     required List<String> categories,
     String? planName,
     int planAmount = 0,
@@ -1035,6 +1045,7 @@ class AppState extends ChangeNotifier {
       paymentInfo: paymentInfo.trim(),
       typeLabel: typeLabel.trim(),
       iconIndex: iconIndex,
+      accounts: List.of(accounts),
       categories: List.of(categories),
       createdAt: now,
     );
@@ -1070,6 +1081,7 @@ class AppState extends ChangeNotifier {
     String paymentInfo = '',
     String typeLabel = '',
     int iconIndex = -1,
+    List<PayAccount> accounts = const [],
     required List<String> categories,
     String? planName,
     int planAmount = 0,
@@ -1095,6 +1107,7 @@ class AppState extends ChangeNotifier {
       paymentInfo: paymentInfo,
       typeLabel: typeLabel,
       iconIndex: iconIndex,
+      accounts: accounts,
       categories: categories,
       planName: planName,
       planAmount: planAmount,
@@ -1816,7 +1829,7 @@ class AppState extends ChangeNotifier {
       buf.writeln('- ${m.displayName}: ${open.map((b) => b.period).join(', ')} (${rp(total)})');
     }
     if (!any) return 'Semua anggota ${fund.name} sudah lunas. Terima kasih!';
-    if (fund.paymentInfo.isNotEmpty) buf.writeln('\nPembayaran: ${fund.paymentInfo}');
+    if (fund.payText.isNotEmpty) buf.writeln('\nPembayaran: ${fund.payText}');
     buf.write('\nBayar dan unggah bukti lewat aplikasi KASIN ya (kode kas: ${fund.inviteCode}). Terima kasih!');
     return buf.toString();
   }
@@ -1988,7 +2001,7 @@ class AppState extends ChangeNotifier {
     final created = <Bill>[];
     for (final p in advancePreview(m.id, count)) {
       final b = Bill(
-        id: newId(),
+        id: 'b_${plan.id}_${m.id}_${p.index}',
         planId: plan.id,
         fundId: m.fundId,
         membershipId: m.id,
@@ -2123,7 +2136,7 @@ class AppState extends ChangeNotifier {
     }
     final buf = StringBuffer(body);
     if (tone != 'formal' && st.best >= 3) buf.write('\n\nRekor kamu ${st.best}x tepat waktu berturut-turut, sayang kalau putus!');
-    if (f.paymentInfo.isNotEmpty) buf.write('\n\nBayar ke: ${f.paymentInfo}');
+    if (f.payText.isNotEmpty) buf.write('\n\nBayar ke: ${f.payText}');
     buf.write('\nKode kas: ${f.inviteCode}');
     return buf.toString();
   }

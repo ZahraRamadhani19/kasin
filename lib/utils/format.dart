@@ -28,6 +28,12 @@ int parseRp(String text) {
 
 String monthName(int month) => _months[month - 1];
 
+String monthShort(int month) => _monthsShort[month - 1];
+
+/// "17–23 Des" atau "29 Des–4 Jan".
+String dayRange(DateTime a, DateTime b) =>
+    a.month == b.month ? '${a.day}–${b.day} ${monthShort(b.month)}' : '${a.day} ${monthShort(a.month)}–${b.day} ${monthShort(b.month)}';
+
 String fmtDate(DateTime d) => '${d.day} ${_monthsShort[d.month - 1]} ${d.year}';
 
 String fmtDateLong(DateTime d) => '${d.day} ${_months[d.month - 1]} ${d.year}';

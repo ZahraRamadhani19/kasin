@@ -6,6 +6,7 @@ import '../state/app_state.dart';
 import '../theme.dart';
 import '../utils/format.dart';
 import '../widgets/common.dart';
+import '../widgets/pay_accounts.dart';
 
 class FundSettingsScreen extends StatefulWidget {
   final String fundId;
@@ -27,6 +28,7 @@ class _FundSettingsScreenState extends State<FundSettingsScreen> {
   late int _color;
   late List<String> _categories;
   String? _qris;
+  late List<PayAccount> _accounts;
 
   @override
   void initState() {
@@ -42,6 +44,7 @@ class _FundSettingsScreenState extends State<FundSettingsScreen> {
     _color = _fund.color;
     _categories = List.of(_fund.categories);
     _qris = _fund.qrisPath;
+    _accounts = List.of(_fund.accounts);
   }
 
   void _save() {
@@ -57,6 +60,7 @@ class _FundSettingsScreenState extends State<FundSettingsScreen> {
     if (_fund.description != _desc.text.trim()) changes.add('deskripsi');
     if (_fund.color != _color) changes.add('warna');
     if (_fund.qrisPath != _qris) changes.add('QRIS');
+    if (_fund.accounts.map((a) => a.text).join('|') != _accounts.map((a) => a.text).join('|')) changes.add('rekening/e-wallet');
     if (_fund.categories.join('|') != _categories.join('|')) changes.add('kategori');
     _fund
       ..name = _name.text.trim()
@@ -68,7 +72,8 @@ class _FundSettingsScreenState extends State<FundSettingsScreen> {
       ..graceDays = _grace
       ..color = _color
       ..categories = _categories
-      ..qrisPath = _qris;
+      ..qrisPath = _qris
+      ..accounts = _accounts;
     context.read<AppState>().saveFundSettings(_fund, changes.isEmpty ? 'Tanpa perubahan' : changes.join(', '));
     toast(context, 'Pengaturan disimpan.');
     Navigator.pop(context);
@@ -141,7 +146,11 @@ class _FundSettingsScreenState extends State<FundSettingsScreen> {
           gap,
           TextField(controller: _desc, maxLines: 2, decoration: fieldDeco(context, 'Deskripsi')),
           gap,
-          TextField(controller: _payInfo, decoration: fieldDeco(context, 'Info pembayaran', hint: 'Contoh: BCA 1234567890 a.n. Rina')),
+          PayAccountsEditor(accounts: _accounts, onChanged: (v) => setState(() => _accounts = v)),
+          if (_payInfo.text.trim().isNotEmpty) ...[
+            gap,
+            TextField(controller: _payInfo, decoration: fieldDeco(context, 'Catatan pembayaran lama (boleh dikosongkan)')),
+          ],
           gap,
           ProofPicker(path: _qris, label: 'Gambar QRIS kas (opsional)', onChanged: (v) => setState(() => _qris = v)),
           const SizedBox(height: 4),

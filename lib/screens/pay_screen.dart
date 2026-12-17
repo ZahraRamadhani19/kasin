@@ -10,6 +10,8 @@ import '../theme.dart';
 import '../utils/format.dart';
 import '../utils/responsive.dart';
 import '../widgets/common.dart';
+import '../widgets/motion.dart';
+import '../widgets/pay_accounts.dart';
 
 // ================================================================ bayar cepat
 
@@ -79,21 +81,33 @@ class _QuickPaySheet extends StatefulWidget {
 
 class _QuickPaySheetState extends State<_QuickPaySheet> {
   bool _busy = false;
+  int? _count; // jumlah periode yang dibayar
 
-  Future<void> _sendWithProof(AppState s, List<Bill> open, PayMethod method) async {
-    final proof = await pickProof(context);
-    if (proof == null || !mounted) return;
+  /// Tagihan terbuka + periode di muka sesuai jumlah yang dipilih.
+  (List<Bill>, int) _pick(List<Bill> open, int n) {
+    final take = n < open.length ? n : open.length;
+    return (open.take(take).toList(), n - take);
+  }
+
+  void _send(AppState s, List<Bill> bills, int advance, PayMethod method, {String? proof}) {
     setState(() => _busy = true);
     Navigator.pop(context);
     final r = _submitAndCelebrate(
       s: s,
       nav: widget.nav,
       fundId: widget.fundId,
-      billIds: open.map((b) => b.id).toList(),
+      billIds: bills.map((b) => b.id).toList(),
+      advance: advance,
       method: method,
       proof: proof,
     );
     if (!r.ok && widget.nav.context.mounted) showResult(widget.nav.context, r);
+  }
+
+  Future<void> _sendWithProof(AppState s, List<Bill> bills, int advance, PayMethod method) async {
+    final proof = await pickProof(context);
+    if (proof == null || !mounted) return;
+    _send(s, bills, advance, method, proof: proof);
   }
 
   @override
@@ -103,19 +117,67 @@ class _QuickPaySheetState extends State<_QuickPaySheet> {
     final fund = s.fundById(widget.fundId)!;
     final me = s.myMembership(widget.fundId)!;
     final open = s.openBillsOfMember(me.id);
-    final total = open.fold(0, (a, b) => a + b.amount);
+    final plan = s.recurringPlan(widget.fundId);
+    final unit = switch (plan?.freq) {
+      Freq.monthly => 'bulan',
+      Freq.biweekly => 'periode',
+      _ => 'minggu',
+    };
+    final today = dateOnly(DateTime.now());
+    final dueNow = open.where((b) => !dateOnly(b.due).isAfter(today)).length;
+    final maxCount = open.length + (plan == null ? 0 : 12);
+    final lo = open.isEmpty && plan == null ? 0 : 1;
+    final hi = maxCount < lo ? lo : maxCount;
+    final want = _count ?? (dueNow > 0 ? dueNow : 1);
+    final n = want < lo ? lo : (want > hi ? hi : want);
+    final (bills, advance) = _pick(open, n);
+    final ahead = advance > 0 ? s.advancePreview(me.id, advance) : const <Period>[];
+    final total = bills.fold(0, (a, b) => a + b.amount) + advance * (plan?.amount ?? 0);
+    final labels = [...bills.map((b) => b.period), ...ahead.map((x) => x.label)];
     final hasQr = proofExists(fund.qrisPath);
     final manager = s.canManage(widget.fundId);
+    final canPay = labels.isNotEmpty;
 
     return SafeArea(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: EdgeInsets.fromLTRB(20, 0, 20, 16 + MediaQuery.of(context).viewInsets.bottom),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text('Bayar cepat · ${fund.name}', style: TextStyle(color: p.muted, fontWeight: FontWeight.w600)),
+          Text('Bayar · ${fund.name}', style: TextStyle(color: p.muted, fontWeight: FontWeight.w600)),
           const SizedBox(height: 4),
-          Text(rp(total), style: const TextStyle(fontSize: 34, fontWeight: FontWeight.w800, letterSpacing: -0.6)),
-          Text(open.isEmpty ? 'Tidak ada tagihan terbuka' : open.map((b) => b.period).join(', '),
-              maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.muted, fontSize: 13)),
+          AnimatedMoney(total, style: const TextStyle(fontSize: 34, fontWeight: FontWeight.w800, letterSpacing: -0.6)),
+          const SizedBox(height: 10),
+          // pilih berapa minggu/bulan yang dibayar
+          if (plan != null || open.length > 1)
+            Panel(
+              color: p.soft,
+              border: false,
+              padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
+              child: Row(children: [
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text('Bayar untuk', style: TextStyle(color: p.muted, fontSize: 12.5, fontWeight: FontWeight.w600)),
+                    Text('$n $unit', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
+                  ]),
+                ),
+                IconButton.filledTonal(
+                  onPressed: n > 1 ? () => setState(() => _count = n - 1) : null,
+                  icon: const Icon(Icons.remove_rounded),
+                ),
+                const SizedBox(width: 6),
+                IconButton.filled(
+                  onPressed: n < maxCount ? () => setState(() => _count = n + 1) : null,
+                  icon: const Icon(Icons.add_rounded),
+                ),
+              ]),
+            ),
+          const SizedBox(height: 8),
+          if (labels.isEmpty)
+            Text('Tidak ada tagihan yang perlu dibayar.', style: TextStyle(color: p.muted))
+          else
+            Wrap(spacing: 6, runSpacing: 6, children: [
+              for (final b in bills) Pill(b.period, color: s.statusOf(b) == BillStatus.overdue ? kBad : p.primaryText),
+              for (final x in ahead) Pill('${x.label} · di muka', color: const Color(0xFF6D28D9)),
+            ]),
           const SizedBox(height: 16),
           if (hasQr)
             Center(
@@ -124,26 +186,10 @@ class _QuickPaySheetState extends State<_QuickPaySheet> {
                 decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20), border: Border.all(color: p.line)),
                 child: SizedBox(width: 190, height: 190, child: proofImage(fund.qrisPath!, fit: BoxFit.contain)),
               ),
-            )
-          else if (fund.paymentInfo.isNotEmpty)
-            Panel(
-              color: p.soft,
-              border: false,
-              child: Row(children: [
-                Icon(Icons.account_balance_rounded, color: p.primaryText),
-                const SizedBox(width: 12),
-                Expanded(child: Text(fund.paymentInfo, style: const TextStyle(fontWeight: FontWeight.w600))),
-                IconButton(
-                  icon: Icon(Icons.copy_rounded, color: p.primaryText),
-                  onPressed: () => copyText(context, fund.paymentInfo, 'Info pembayaran disalin.'),
-                ),
-              ]),
             ),
-          if (hasQr && fund.paymentInfo.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            Text(fund.paymentInfo, textAlign: TextAlign.center, style: TextStyle(color: p.muted, fontSize: 12.5)),
-          ],
-          const SizedBox(height: 16),
+          if (hasQr) const SizedBox(height: 12),
+          PayAccountsView(fund: fund),
+          const SizedBox(height: 12),
           Text(
             hasQr ? '1. Scan QRIS dan bayar  2. Ketuk tombol di bawah  3. Pilih screenshot bukti' : '1. Transfer ke rekening di atas  2. Ketuk tombol di bawah  3. Pilih screenshot bukti',
             textAlign: TextAlign.center,
@@ -152,29 +198,29 @@ class _QuickPaySheetState extends State<_QuickPaySheet> {
           const SizedBox(height: 12),
           FilledButton.icon(
             style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(56)),
-            onPressed: _busy || open.isEmpty ? null : () => _sendWithProof(s, open, hasQr ? PayMethod.qris : PayMethod.transfer),
+            onPressed: _busy || !canPay ? null : () => _sendWithProof(s, bills, advance, hasQr ? PayMethod.qris : PayMethod.transfer),
             icon: const Icon(Icons.upload_rounded),
             label: const Text('Unggah bukti & kirim', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
           ),
-          if (manager && open.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            OutlinedButton.icon(
-              onPressed: () {
-                Navigator.pop(context);
-                final r = _submitAndCelebrate(
-                    s: s, nav: widget.nav, fundId: widget.fundId, billIds: open.map((b) => b.id).toList(), method: PayMethod.tunai);
-                if (!r.ok && widget.nav.context.mounted) showResult(widget.nav.context, r);
-              },
-              icon: const Icon(Icons.payments_rounded),
-              label: const Text('Saya bayar tunai (langsung lunas)'),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(50)),
+            onPressed: _busy || !canPay ? null : () => _send(s, bills, advance, PayMethod.tunai),
+            icon: const Icon(Icons.payments_rounded),
+            label: Text(manager ? 'Saya bayar tunai (langsung lunas)' : 'Bayar tunai ke bendahara'),
+          ),
+          if (!manager)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text('Tunai: statusnya "menunggu" sampai bendahara menerima uangnya.',
+                  textAlign: TextAlign.center, style: TextStyle(color: p.muted, fontSize: 11.5)),
             ),
-          ],
           TextButton(
             onPressed: () {
               Navigator.pop(context);
               widget.nav.push(pageRoute((_) => PayScreen(fundId: widget.fundId)));
             },
-            child: const Text('Opsi lain: pilih tagihan, bayar di muka, tunai'),
+            child: const Text('Opsi lain: pilih tagihan satu per satu, setoran bebas'),
           ),
         ]),
       ),
@@ -322,19 +368,7 @@ class _PayScreenState extends State<PayScreen> {
                 ),
                 const SizedBox(height: 10),
               ],
-              Row(children: [
-                IconTile(Icons.account_balance_rounded, color: p.primary, size: 40),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(fund.paymentInfo.isEmpty ? 'Bendahara belum mengisi info rekening.' : fund.paymentInfo,
-                      style: const TextStyle(fontWeight: FontWeight.w600)),
-                ),
-                if (fund.paymentInfo.isNotEmpty)
-                  IconButton(
-                    icon: Icon(Icons.copy_rounded, color: p.primaryText),
-                    onPressed: () => copyText(context, fund.paymentInfo, 'Info pembayaran disalin.'),
-                  ),
-              ]),
+              PayAccountsView(fund: fund),
             ]),
           ),
           const SectionTitle('Metode'),

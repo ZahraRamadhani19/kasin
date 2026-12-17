@@ -127,6 +127,21 @@ class AppUser {
       );
 }
 
+/// Satu tujuan transfer: rekening bank atau e-wallet.
+class PayAccount {
+  final String provider; // BCA, BRI, DANA, ...
+  final String number;
+  final String holder;
+  const PayAccount({required this.provider, required this.number, required this.holder});
+
+  String get text => '$provider $number${holder.isEmpty ? '' : ' a.n. $holder'}';
+
+  Map<String, dynamic> toJson() => {'provider': provider, 'number': number, 'holder': holder};
+
+  factory PayAccount.fromJson(Map<String, dynamic> j) =>
+      PayAccount(provider: j['provider'] ?? '', number: j['number'] ?? '', holder: j['holder'] ?? '');
+}
+
 class Fund {
   final String id;
   String name;
@@ -143,6 +158,7 @@ class Fund {
   DateTime? targetDate;
   String paymentInfo;
   String? qrisPath;
+  List<PayAccount> accounts;
   /// Nama jenis kas buatan sendiri (untuk jenis "Lainnya").
   String typeLabel;
   /// Indeks ikon pilihan dari customFundIcons (untuk jenis "Lainnya"), -1 = bawaan.
@@ -167,12 +183,16 @@ class Fund {
     this.targetDate,
     this.paymentInfo = '',
     this.qrisPath,
+    List<PayAccount>? accounts,
     this.typeLabel = '',
     this.iconIndex = -1,
     required this.categories,
     required this.createdAt,
     this.archived = false,
-  });
+  }) : accounts = accounts ?? [];
+
+  /// Semua info pembayaran dalam satu baris teks (untuk pesan WhatsApp, dll).
+  String get payText => [for (final a in accounts) a.text, if (paymentInfo.trim().isNotEmpty) paymentInfo.trim()].join(' / ');
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -190,6 +210,7 @@ class Fund {
         'targetDate': _iso(targetDate),
         'paymentInfo': paymentInfo,
         'qrisPath': qrisPath,
+        'accounts': accounts.map((a) => a.toJson()).toList(),
         'typeLabel': typeLabel,
         'iconIndex': iconIndex,
         'categories': categories,
@@ -213,6 +234,7 @@ class Fund {
         targetDate: _date(j['targetDate']),
         paymentInfo: j['paymentInfo'] ?? '',
         qrisPath: j['qrisPath'],
+        accounts: (j['accounts'] as List? ?? const []).map((a) => PayAccount.fromJson(Map<String, dynamic>.from(a as Map))).toList(),
         typeLabel: j['typeLabel'] ?? '',
         iconIndex: j['iconIndex'] ?? -1,
         categories: List<String>.from(j['categories'] ?? const []),
