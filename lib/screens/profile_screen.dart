@@ -146,7 +146,7 @@ class ProfilePage extends StatelessWidget {
           ]),
         ),
         const SizedBox(height: 16),
-        Center(child: Text('Data tersimpan di perangkat ini', style: TextStyle(color: p.muted, fontSize: 12))),
+        Center(child: Text(s.cloud ? 'Data tersimpan online · bisa dibuka dari perangkat mana saja' : 'Data tersimpan di perangkat ini', style: TextStyle(color: p.muted, fontSize: 12))),
     ];
 
     final pad = desktop ? 36.0 : 20.0;
