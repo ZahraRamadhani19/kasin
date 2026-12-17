@@ -102,6 +102,7 @@ const _ogMeta = """
   <meta property="og:image" content="${_siteUrl}og-image.jpg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="1200">
+  <meta property="og:image:type" content="image/jpeg">
   <meta property="og:locale" content="id_ID">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="KASIN · Sistem Manajemen Keuangan Kolektif">

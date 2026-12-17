@@ -95,6 +95,7 @@ class _VerifyScreenState extends State<VerifyScreen> {
             Padding(
               padding: const EdgeInsets.only(bottom: 12),
               child: _PaymentCard(
+                key: ValueKey(p.id),
                 payment: p,
                 picked: _picked.contains(p.id),
                 onPick: list.length > 1 ? (v) => setState(() => v ? _picked.add(p.id) : _picked.remove(p.id)) : null,
@@ -102,19 +103,43 @@ class _VerifyScreenState extends State<VerifyScreen> {
             ),
           if (recent.isNotEmpty) ...[
             const SectionTitle('Baru diproses'),
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text('Salah setujui? Tekan ↶ untuk membatalkan. Saldo dikoreksi dan anggota diberi tahu.',
+                  style: TextStyle(color: context.pal.muted, fontSize: 12.5)),
+            ),
             Panel(
               padding: const EdgeInsets.symmetric(vertical: 4),
               child: Column(children: [
-                for (final p in recent.take(10))
-                  ListTile(
-                    dense: true,
-                    title: Text('${s.memberName(p.membershipId)} · ${rp(p.amount)}'),
-                    subtitle: Text(p.status == PayStatus.rejected
-                        ? 'Ditolak: ${p.rejectReason ?? '-'}'
-                        : '${p.method.label} · ${fmtDate(p.createdAt)} · oleh ${s.userName(p.verifiedBy!)}'),
-                    trailing: Pill(p.status == PayStatus.approved ? 'Diterima' : 'Ditolak',
-                        color: p.status == PayStatus.approved ? kGood : kBad),
-                  ),
+                for (final p in recent.take(20))
+                  Builder(builder: (context) {
+                    final canceled = (p.rejectReason ?? '').startsWith('Dibatalkan');
+                    final periods = p.billIds.map(s.billById).whereType<Bill>().map((b) => b.period).join(', ');
+                    return ListTile(
+                      dense: true,
+                      title: Text('${s.memberName(p.membershipId)} · ${rp(p.amount)}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                      subtitle: Text(p.status == PayStatus.rejected
+                          ? (canceled ? p.rejectReason! : 'Ditolak: ${p.rejectReason ?? '-'}')
+                          : '${periods.isEmpty ? '' : '$periods · '}${p.method.label} · ${fmtDate(p.createdAt)} · oleh ${s.userName(p.verifiedBy!)}'),
+                      trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                        Pill(p.status == PayStatus.approved ? 'Diterima' : (canceled ? 'Dibatalkan' : 'Ditolak'),
+                            color: p.status == PayStatus.approved ? kGood : (canceled ? kWarn : kBad)),
+                        if (p.status == PayStatus.approved)
+                          IconButton(
+                            tooltip: 'Batalkan pembayaran ini',
+                            icon: const Icon(Icons.undo_rounded, color: kBad),
+                            onPressed: () async {
+                              final reason = await askText(context,
+                                  title: 'Batalkan pembayaran ${s.memberName(p.membershipId)} ${rp(p.amount)}?',
+                                  hint: 'Alasan, contoh: uang belum diterima',
+                                  ok: 'Batalkan');
+                              if (reason == null || !context.mounted) return;
+                              showResult(context, s.cancelPayment(p.id, reason));
+                            },
+                          ),
+                      ]),
+                    );
+                  }),
               ]),
             ),
           ],
@@ -124,41 +149,68 @@ class _VerifyScreenState extends State<VerifyScreen> {
   }
 }
 
-class _PaymentCard extends StatelessWidget {
+class _PaymentCard extends StatefulWidget {
   final Payment payment;
   final bool picked;
   final ValueChanged<bool>? onPick;
-  const _PaymentCard({required this.payment, this.picked = false, this.onPick});
+  const _PaymentCard({super.key, required this.payment, this.picked = false, this.onPick});
+
+  @override
+  State<_PaymentCard> createState() => _PaymentCardState();
+}
+
+class _PaymentCardState extends State<_PaymentCard> {
+  late final Set<String> _keep = {...widget.payment.billIds};
 
   @override
   Widget build(BuildContext context) {
     final s = context.read<AppState>();
-    final p = payment;
-    final periods = p.billIds.map(s.billById).whereType<Bill>().map((b) => b.period).join(', ');
+    final p = widget.payment;
+    final pal = context.pal;
+    final bills = p.billIds.map(s.billById).whereType<Bill>().toList();
+    final multi = bills.length > 1;
+    final keepBills = bills.where((b) => _keep.contains(b.id)).toList();
+    final keepAmount = keepBills.fold(0, (a, b) => a + b.amount);
+    final all = keepBills.length == bills.length;
     return Panel(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          if (onPick != null) Checkbox(value: picked, onChanged: (v) => onPick!(v ?? false)),
+          if (widget.onPick != null) Checkbox(value: widget.picked, onChanged: (v) => widget.onPick!(v ?? false)),
           ProofThumb(p.proofPath, size: 72),
           const SizedBox(width: 12),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(s.memberName(p.membershipId), style: const TextStyle(fontWeight: FontWeight.w700)),
               Text(rp(p.amount), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
-              Text(periods.isEmpty ? 'Setoran bebas' : periods, style: TextStyle(color: context.pal.muted, fontSize: 12)),
-              Text('${p.method.label} · ${fmtDateTime(p.createdAt)}', style: TextStyle(color: context.pal.muted, fontSize: 12)),
+              if (!multi)
+                Text(bills.isEmpty ? 'Setoran bebas' : bills.first.period, style: TextStyle(color: pal.muted, fontSize: 12)),
+              Text('${p.method.label} · ${fmtDateTime(p.createdAt)}', style: TextStyle(color: pal.muted, fontSize: 12)),
               if (p.proofPath == null && p.method != PayMethod.tunai)
                 const Text('Bukti tidak tersedia di data demo', style: TextStyle(color: kWarn, fontSize: 12)),
             ]),
           ),
         ]),
+        if (multi) ...[
+          const SizedBox(height: 10),
+          Text('Centang periode yang uangnya sudah diterima:', style: TextStyle(color: pal.muted, fontSize: 12.5, fontWeight: FontWeight.w600)),
+          for (final b in bills)
+            CheckboxListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              controlAffinity: ListTileControlAffinity.leading,
+              value: _keep.contains(b.id),
+              onChanged: (v) => setState(() => v == true ? _keep.add(b.id) : _keep.remove(b.id)),
+              title: Text(b.period, style: const TextStyle(fontWeight: FontWeight.w700)),
+              secondary: Text(rp(b.amount), style: const TextStyle(fontWeight: FontWeight.w700)),
+            ),
+        ],
         if (p.note.isNotEmpty) ...[
           const SizedBox(height: 8),
           Text('"${p.note}"', style: const TextStyle(fontStyle: FontStyle.italic)),
         ],
         const SizedBox(height: 8),
         Text(p.method == PayMethod.tunai ? 'Setujui kalau uang tunainya sudah kamu terima.' : 'Cocokkan dengan mutasi rekening sebelum menyetujui.',
-            style: TextStyle(color: context.pal.muted, fontSize: 12)),
+            style: TextStyle(color: pal.muted, fontSize: 12)),
         const SizedBox(height: 8),
         Row(children: [
           Expanded(
@@ -174,8 +226,10 @@ class _PaymentCard extends StatelessWidget {
           const SizedBox(width: 12),
           Expanded(
             child: FilledButton(
-              onPressed: () => showResult(context, s.verifyPayment(p.id, true)),
-              child: const Text('Setujui'),
+              onPressed: keepBills.isEmpty
+                  ? null
+                  : () => showResult(context, all ? s.verifyPayment(p.id, true) : s.verifyPartial(p.id, _keep.toList())),
+              child: FittedBox(child: Text(all ? 'Setujui' : 'Setujui ${keepBills.length} periode · ${rp(keepAmount)}')),
             ),
           ),
         ]),

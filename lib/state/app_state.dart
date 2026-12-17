@@ -1434,6 +1434,92 @@ class AppState extends ChangeNotifier {
         'Tercatat di aplikasi KASIN ✅';
   }
 
+  /// Batalkan pembayaran yang sudah disetujui (misal salah setujui / uang ternyata belum masuk).
+  /// Saldo dikurangi lewat transaksi koreksi, tagihannya kembali "belum bayar", dan anggota diberi tahu.
+  OpResult cancelPayment(String paymentId, String reason) {
+    final p = paymentById(paymentId);
+    if (p == null) return const OpResult.fail('Pembayaran tidak ditemukan.');
+    if (!canManage(p.fundId)) return const OpResult.fail('Hanya bendahara atau pemilik yang bisa membatalkan.');
+    if (p.status != PayStatus.approved) return const OpResult.fail('Hanya pembayaran yang sudah disetujui yang bisa dibatalkan.');
+    if (reason.trim().isEmpty) return const OpResult.fail('Tuliskan alasan pembatalan.');
+    final t = txns.where((x) => x.source == 'payment' && x.sourceId == p.id && !x.corrected).firstOrNull;
+    if (t != null && balance(p.fundId) < t.amount) {
+      return OpResult.fail('Saldo kas ${rp(balance(p.fundId))} tidak cukup untuk membatalkan ${rp(t.amount)}.');
+    }
+    final m = membershipById(p.membershipId)!;
+    final fund = fundById(p.fundId)!;
+    if (t != null) {
+      t.corrected = true;
+      txns.add(Txn(
+        id: newId(),
+        fundId: p.fundId,
+        dir: TxnDir.keluar,
+        amount: t.amount,
+        source: 'koreksi',
+        sourceId: t.id,
+        category: t.category,
+        date: DateTime.now(),
+        note: 'Pembatalan iuran ${m.displayName} (${reason.trim()})',
+        createdBy: currentUserId!,
+        correctionOf: t.id,
+        createdAt: DateTime.now(),
+      ));
+    }
+    final labels = <String>[];
+    for (final id in p.billIds) {
+      final b = billById(id);
+      if (b == null) continue;
+      b.status = BillStatus.unpaid;
+      b.paymentId = null;
+      b.paidAt = null;
+      labels.add(b.period);
+    }
+    p.status = PayStatus.rejected;
+    p.rejectReason = 'Dibatalkan: ${reason.trim()}';
+    p.verifiedBy = currentUserId;
+    _log(p.fundId, currentUserId!, 'Membatalkan pembayaran',
+        '${m.displayName} · ${rp(p.amount)}${labels.isEmpty ? '' : ' · ${labels.join(', ')}'} · alasan: ${reason.trim()}');
+    if (m.userId != null && m.userId != currentUserId) {
+      _notify([m.userId!], p.fundId, 'Pembayaran dibatalkan',
+          'Pembayaran ${rp(p.amount)}${labels.isEmpty ? '' : ' (${labels.join(', ')})'} di ${fund.name} dibatalkan oleh ${currentUser?.name ?? 'bendahara'}: ${reason.trim()}. Tagihannya kembali belum lunas.');
+    }
+    _commit();
+    return OpResult.done('Pembayaran ${m.displayName} ${rp(p.amount)} dibatalkan. Tagihannya kembali belum lunas.');
+  }
+
+  /// Setujui sebagian: hanya periode yang dipilih yang diterima, sisanya kembali "belum bayar".
+  OpResult verifyPartial(String paymentId, List<String> keepBillIds) {
+    final p = paymentById(paymentId);
+    if (p == null) return const OpResult.fail('Pembayaran tidak ditemukan.');
+    if (!canManage(p.fundId)) return const OpResult.fail('Hanya bendahara atau pemilik yang bisa memverifikasi.');
+    if (p.status != PayStatus.pending) return const OpResult.fail('Pembayaran ini sudah diproses.');
+    final keep = p.billIds.where(keepBillIds.contains).toList();
+    if (keep.isEmpty) return const OpResult.fail('Pilih minimal satu periode yang diterima.');
+    if (keep.length == p.billIds.length) return verifyPayment(paymentId, true);
+    final dropLabels = <String>[];
+    for (final id in p.billIds.where((id) => !keep.contains(id))) {
+      final b = billById(id);
+      if (b != null && b.status == BillStatus.pending) {
+        b.status = BillStatus.unpaid;
+        b.paymentId = null;
+        dropLabels.add(b.period);
+      }
+    }
+    final amount = keep.map(billById).whereType<Bill>().fold(0, (a, b) => a + b.amount);
+    p.billIds = keep;
+    p.amount = amount;
+    _approvePayment(p, currentUserId!);
+    final m = membershipById(p.membershipId)!;
+    final fund = fundById(p.fundId)!;
+    _log(p.fundId, currentUserId!, 'Memverifikasi sebagian pembayaran', '${m.displayName} · ${rp(amount)} diterima · belum: ${dropLabels.join(', ')}');
+    if (m.userId != null && m.userId != currentUserId) {
+      _notify([m.userId!], p.fundId, 'Pembayaran diterima sebagian',
+          '${rp(amount)} di ${fund.name} diterima. ${dropLabels.join(', ')} belum diterima, silakan bayar lagi.');
+    }
+    _commit();
+    return OpResult.done('${rp(amount)} diterima. ${dropLabels.join(', ')} kembali jadi belum bayar.');
+  }
+
   OpResult verifyPayment(String paymentId, bool approve, {String reason = ''}) {
     final p = paymentById(paymentId)!;
     if (!canManage(p.fundId)) return const OpResult.fail('Hanya bendahara atau pemilik yang bisa memverifikasi.');
