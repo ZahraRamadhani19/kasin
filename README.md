@@ -168,3 +168,7 @@ Kelas/Kampus, Organisasi, Keluarga, Liburan, Komunitas, Patungan, Pribadi, Arisa
 ## Undang anggota
 
 Di detail kas: tombol **Undang**, chip kode di kartu saldo, atau kartu undangan di tab Anggota. Pengelola bisa **Buat kode baru** (kode lama langsung tidak berlaku) dan **Tambah tanpa akun**.
+
+## Kas yang sudah berjalan
+
+Saat membuat kas, aktifkan **Sudah ada uang kas sebelumnya?** lalu isi jumlah dan tanggal mulai terkumpul (misal sejak Oktober). Jumlah itu dicatat sebagai transaksi **Saldo awal**, sehingga saldo langsung benar dan tetap tercatat di log audit.

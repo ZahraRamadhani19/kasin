@@ -76,7 +76,17 @@ class _LoginScreenState extends State<LoginScreen> {
             child: const Text('Masuk', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
           ),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 6),
+        Center(
+          child: Wrap(alignment: WrapAlignment.center, crossAxisAlignment: WrapCrossAlignment.center, children: [
+            Text('Belum punya akun?', style: TextStyle(color: context.pal.muted, fontWeight: FontWeight.w600)),
+            TextButton(
+              onPressed: () => Navigator.push(context, pageRoute((_) => const RegisterScreen())),
+              child: const Text('Daftar sekarang', style: TextStyle(fontWeight: FontWeight.w800)),
+            ),
+          ]),
+        ),
+        const SizedBox(height: 4),
         Row(children: [
           Expanded(child: Divider(color: context.pal.line)),
           Padding(
@@ -86,15 +96,34 @@ class _LoginScreenState extends State<LoginScreen> {
           Expanded(child: Divider(color: context.pal.line)),
         ]),
         const SizedBox(height: 16),
-        const GoogleLoginButton(),
-        const SizedBox(height: 10),
-        Center(
-          child: TextButton(
-            onPressed: () => Navigator.push(context, pageRoute((_) => const RegisterScreen())),
-            child: const Text('Belum punya akun? Daftar', style: TextStyle(fontWeight: FontWeight.w700)),
-          ),
-        ),
+        const Center(child: GoogleLoginButton()),
       ];
+
+  Widget _header(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(colors: [fade(context.pal.primary, 0.14), fade(const Color(0xFF6D28D9), 0.12)]),
+            borderRadius: BorderRadius.circular(30),
+          ),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            const Wiggle(child: Text('👋', style: TextStyle(fontSize: 17))),
+            const SizedBox(width: 6),
+            Text('Halo lagi!', style: TextStyle(color: context.pal.primaryText, fontWeight: FontWeight.w800)),
+          ]),
+        ),
+        const SizedBox(height: 14),
+        const GradientText('Selamat datang!', style: TextStyle(fontSize: 32, fontWeight: FontWeight.w900, letterSpacing: -0.6)),
+        const SizedBox(height: 4),
+        Text('Masuk untuk melihat kas dan tagihanmu.', style: TextStyle(color: context.pal.muted, fontSize: 15)),
+        const SizedBox(height: 22),
+      ]);
+
+  static const _trust = Wrap(alignment: WrapAlignment.center, spacing: 8, runSpacing: 8, children: [
+    TrustChip(Icons.lock_rounded, 'Data aman', Color(0xFF16A34A)),
+    TrustChip(Icons.bolt_rounded, 'Bayar 1 klik', Color(0xFFF97316)),
+    TrustChip(Icons.groups_rounded, 'Banyak kas', Color(0xFF6D28D9)),
+  ]);
 
   @override
   Widget build(BuildContext context) {
@@ -147,21 +176,30 @@ class _LoginScreenState extends State<LoginScreen> {
           ),
           Expanded(
             flex: 5,
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 420),
-                child: ListView(
-                  shrinkWrap: true,
-                  padding: const EdgeInsets.all(32),
-                  children: [
-                    const FadeSlideIn(child: Text('Selamat datang!', style: TextStyle(fontSize: 32, fontWeight: FontWeight.w800, letterSpacing: -0.6))),
-                    const SizedBox(height: 6),
-                    FadeSlideIn(index: 1, child: Text('Masuk untuk melihat kas dan tagihanmu.', style: TextStyle(color: p.muted, fontSize: 15))),
-                    const SizedBox(height: 28),
-                    for (final (i, w) in _form(context).indexed) FadeSlideIn(index: i ~/ 2 + 2, child: w),
-                  ],
+            child: Backdrop(
+              child: Stack(children: [
+                const Positioned.fill(child: FloatingMoney()),
+                Center(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(36, 40, 36, 40),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 440),
+                      child: Column(mainAxisSize: MainAxisSize.min, children: [
+                        FadeSlideIn(
+                          child: AuthCard(
+                            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                              _header(context),
+                              for (final (i, w) in _form(context).indexed) FadeSlideIn(index: i ~/ 2 + 1, child: w),
+                            ]),
+                          ),
+                        ),
+                        const SizedBox(height: 22),
+                        const FadeSlideIn(index: 7, child: _trust),
+                      ]),
+                    ),
+                  ),
                 ),
-              ),
+              ]),
             ),
           ),
         ]),
@@ -183,8 +221,8 @@ class _LoginScreenState extends State<LoginScreen> {
                   const SizedBox(height: 26),
                   const FadeSlideIn(
                     index: 2,
-                    child: Text('Kas bareng,\ncatatan terang.',
-                        style: TextStyle(fontSize: 30, height: 1.15, fontWeight: FontWeight.w800, letterSpacing: -0.6)),
+                    child: GradientText('Kas bareng,\ncatatan terang.',
+                        style: TextStyle(fontSize: 32, height: 1.12, fontWeight: FontWeight.w900, letterSpacing: -0.6)),
                   ),
                   const SizedBox(height: 8),
                   FadeSlideIn(
@@ -192,8 +230,18 @@ class _LoginScreenState extends State<LoginScreen> {
                     child: Text('Semua kas kelas, organisasi, dan liburan dalam satu akun.',
                         style: TextStyle(fontSize: 15, height: 1.45, color: p.muted)),
                   ),
-                  const SizedBox(height: 22),
-                  for (final (i, w) in _form(context).indexed) FadeSlideIn(index: i ~/ 2 + 4, child: w),
+                  const SizedBox(height: 24),
+                  FadeSlideIn(
+                    index: 4,
+                    child: AuthCard(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                        for (final (i, w) in _form(context).indexed) FadeSlideIn(index: i ~/ 2 + 5, child: w),
+                      ]),
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  const FadeSlideIn(index: 9, child: _trust),
+                  const SizedBox(height: 12),
                 ],
               ),
             ),
@@ -223,6 +271,12 @@ class _Feature extends StatelessWidget {
   }
 }
 
+const _trustRegister = Wrap(alignment: WrapAlignment.center, spacing: 8, runSpacing: 8, children: [
+  TrustChip(Icons.lock_rounded, 'Data aman', Color(0xFF16A34A)),
+  TrustChip(Icons.local_fire_department_rounded, 'Streak & lencana', Color(0xFFF97316)),
+  TrustChip(Icons.verified_user_rounded, 'Transparan', Color(0xFF6D28D9)),
+]);
+
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
 
@@ -235,17 +289,44 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final _email = TextEditingController();
   final _phone = TextEditingController();
   final _password = TextEditingController();
+  bool _hide = true;
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Daftar akun', style: TextStyle(fontWeight: FontWeight.w800))),
-      body: Center(
+      appBar: AppBar(backgroundColor: Colors.transparent, surfaceTintColor: Colors.transparent),
+      extendBodyBehindAppBar: true,
+      body: Backdrop(
+        child: Stack(children: [
+          const Positioned.fill(child: FloatingMoney()),
+          Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 460),
           child: ListView(
-            padding: const EdgeInsets.all(24),
+            shrinkWrap: true,
+            padding: const EdgeInsets.fromLTRB(24, 90, 24, 32),
             children: [
+              FadeSlideIn(
+                child: AuthCard(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(colors: [fade(context.pal.primary, 0.14), fade(const Color(0xFF6D28D9), 0.12)]),
+                    borderRadius: BorderRadius.circular(30),
+                  ),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    const Wiggle(child: Text('✨', style: TextStyle(fontSize: 16))),
+                    const SizedBox(width: 6),
+                    Text('Gratis, cuma 1 menit', style: TextStyle(color: context.pal.primaryText, fontWeight: FontWeight.w800)),
+                  ]),
+                ),
+              ),
+              const SizedBox(height: 14),
+              const GradientText('Buat akun baru', style: TextStyle(fontSize: 30, fontWeight: FontWeight.w900, letterSpacing: -0.6)),
+              const SizedBox(height: 4),
               Text('Satu akun untuk semua kasmu.', style: TextStyle(color: context.pal.muted, fontSize: 15)),
               const SizedBox(height: 20),
               TextField(controller: _name, decoration: fieldDeco(context, 'Nama lengkap', prefixIcon: const Icon(Icons.person_outline_rounded))),
@@ -265,8 +346,17 @@ class _RegisterScreenState extends State<RegisterScreen> {
               const SizedBox(height: 12),
               TextField(
                 controller: _password,
-                obscureText: true,
-                decoration: fieldDeco(context, 'Kata sandi (min. 6 karakter)', prefixIcon: const Icon(Icons.lock_outline_rounded)),
+                obscureText: _hide,
+                decoration: fieldDeco(
+                  context,
+                  'Kata sandi (min. 6 karakter)',
+                  prefixIcon: const Icon(Icons.lock_outline_rounded),
+                  suffixIcon: IconButton(
+                    tooltip: _hide ? 'Lihat kata sandi' : 'Sembunyikan',
+                    icon: Icon(_hide ? Icons.visibility_outlined : Icons.visibility_off_outlined),
+                    onPressed: () => setState(() => _hide = !_hide),
+                  ),
+                ),
               ),
               const SizedBox(height: 24),
               FilledButton(
@@ -284,11 +374,18 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     showResult(context, r);
                   }
                 },
-                child: const Text('Daftar', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                child: const Text('Daftar sekarang', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
               ),
+                  ]),
+                ),
+              ),
+              const SizedBox(height: 20),
+              const FadeSlideIn(index: 3, child: _trustRegister),
             ],
           ),
         ),
+          ),
+        ]),
       ),
     );
   }

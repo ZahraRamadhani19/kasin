@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 
+import '../theme.dart';
 import 'motion.dart';
 
 const kRose = Color(0xFFD61F69);
@@ -350,4 +351,111 @@ Future<void> showCelebration(
       child: ScaleTransition(scale: CurvedAnimation(parent: a, curve: Curves.easeOutBack), child: child),
     ),
   );
+}
+
+/// Kartu formulir bergaya: garis gradasi di atas, bayangan lembut, koin di pojok.
+class AuthCard extends StatelessWidget {
+  final Widget child;
+  const AuthCard({super.key, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    final surface = context.pal.surface;
+    return Stack(clipBehavior: Clip.none, children: [
+      Container(
+        decoration: BoxDecoration(
+          color: surface,
+          borderRadius: BorderRadius.circular(28),
+          border: Border.all(color: kRose.withAlpha(30)),
+          boxShadow: [BoxShadow(color: kRose.withAlpha(46), blurRadius: 40, offset: const Offset(0, 22), spreadRadius: -14)],
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(28),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Container(
+              height: 6,
+              decoration: const BoxDecoration(gradient: LinearGradient(colors: [kRose, Color(0xFFF97316), Color(0xFFF5B301), Color(0xFF6D28D9)])),
+            ),
+            Padding(padding: const EdgeInsets.fromLTRB(24, 22, 24, 24), child: child),
+          ]),
+        ),
+      ),
+      const Positioned(right: -14, top: -18, child: Bob(distance: 5, child: Coin(size: 40))),
+      const Positioned(left: -14, bottom: 46, child: Bob(distance: 6, phase: 0.5, child: Coin(size: 26))),
+    ]);
+  }
+}
+
+/// Lencana kecil "kenapa KASIN" di bawah formulir.
+class TrustChip extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final Color color;
+  const TrustChip(this.icon, this.label, this.color, {super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final surface = context.pal.surface;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: surface.withAlpha(225),
+        borderRadius: BorderRadius.circular(30),
+        border: Border.all(color: color.withAlpha(60)),
+      ),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        Container(
+          width: 24,
+          height: 24,
+          decoration: BoxDecoration(color: color.withAlpha(36), shape: BoxShape.circle),
+          child: Icon(icon, size: 14, color: color),
+        ),
+        const SizedBox(width: 7),
+        Text(label, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5)),
+      ]),
+    );
+  }
+}
+
+/// Teks bergradasi pink → ungu.
+class GradientText extends StatelessWidget {
+  final String text;
+  final TextStyle style;
+  const GradientText(this.text, {super.key, required this.style});
+
+  @override
+  Widget build(BuildContext context) {
+    return ShaderMask(
+      shaderCallback: (r) => const LinearGradient(colors: [kRose, Color(0xFF6D28D9)]).createShader(r),
+      child: Text(text, style: style.copyWith(color: Colors.white)),
+    );
+  }
+}
+
+/// Hiasan melayang (uang, koin, kilau) untuk latar halaman yang lapang.
+class FloatingMoney extends StatelessWidget {
+  const FloatingMoney({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return const IgnorePointer(
+      child: Stack(children: [
+        Positioned(top: 36, right: 36, child: Bob(distance: 8, child: _Tilt(0.3, Banknote(width: 92)))),
+        Positioned(bottom: 70, left: 30, child: Bob(distance: 7, phase: 0.4, child: Coin(size: 48))),
+        Positioned(top: 130, left: 34, child: Bob(distance: 9, phase: 0.7, child: Icon(Icons.auto_awesome_rounded, color: Color(0xFFF5B301), size: 28))),
+        Positioned(bottom: 150, right: 44, child: Bob(distance: 6, phase: 0.2, child: Icon(Icons.auto_awesome_rounded, color: kRose, size: 22))),
+        Positioned(bottom: 26, right: 120, child: Bob(distance: 5, phase: 0.9, child: _Tilt(-0.25, Banknote(width: 64)))),
+        Positioned(top: 26, left: 140, child: Bob(distance: 5, phase: 0.6, child: Coin(size: 26))),
+      ]),
+    );
+  }
+}
+
+class _Tilt extends StatelessWidget {
+  final double angle;
+  final Widget child;
+  const _Tilt(this.angle, this.child);
+
+  @override
+  Widget build(BuildContext context) => Transform.rotate(angle: angle, child: child);
 }

@@ -39,6 +39,9 @@ class _CreateFundScreenState extends State<CreateFundScreen> {
   bool _transparent = true;
   int _grace = 2;
   final _typeName = TextEditingController();
+  bool _hasOpening = false;
+  final _opening = TextEditingController();
+  DateTime _openingDate = DateTime(DateTime.now().year, DateTime.now().month - 2, 1);
   int _iconIndex = 0;
 
   void _applyTemplate(FundTemplate t) {
@@ -77,6 +80,8 @@ class _CreateFundScreenState extends State<CreateFundScreen> {
         if (!_targetDate.isAfter(DateTime.now())) return 'Tenggat target harus di masa depan.';
         if (parseRp(_amount.text) <= 0) return 'Isi setoran per periode.';
       }
+      if (_hasOpening && parseRp(_opening.text) <= 0) return 'Isi jumlah uang kas yang sudah terkumpul.';
+      if (_hasOpening && _openingDate.isAfter(DateTime.now())) return 'Tanggal terkumpul tidak boleh di masa depan.';
     }
     return null;
   }
@@ -108,6 +113,8 @@ class _CreateFundScreenState extends State<CreateFundScreen> {
       planAmount: _mode == FundMode.bebas ? 0 : parseRp(_amount.text),
       planFreq: _freq,
       planStart: _start,
+      openingBalance: _hasOpening ? parseRp(_opening.text) : 0,
+      openingDate: _openingDate,
     );
     await showCelebration(
       context,
@@ -138,7 +145,7 @@ class _CreateFundScreenState extends State<CreateFundScreen> {
         final d = await showDatePicker(
           context: context,
           initialDate: value,
-          firstDate: first ?? DateTime.now().subtract(const Duration(days: 365)),
+          firstDate: first ?? DateTime.now().subtract(const Duration(days: 365 * 3)),
           lastDate: DateTime.now().add(const Duration(days: 365 * 3)),
         );
         if (d != null) onPick(d);
@@ -274,6 +281,34 @@ class _CreateFundScreenState extends State<CreateFundScreen> {
             Text('Tidak ada tagihan otomatis. Cocok untuk kas pribadi, dana sosial, atau kas kepanitiaan.',
                 style: TextStyle(color: context.pal.muted)),
           gap,
+          // uang kas yang sudah terkumpul sebelum pakai KASIN
+          AnimatedContainer(
+            duration: const Duration(milliseconds: 300),
+            padding: const EdgeInsets.fromLTRB(14, 6, 14, 10),
+            decoration: BoxDecoration(
+              color: _hasOpening ? fade(Color(_color), 0.08) : Colors.transparent,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: _hasOpening ? fade(Color(_color), 0.4) : context.pal.line),
+            ),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                secondary: Icon(Icons.savings_rounded, color: Color(_color)),
+                title: const Text('Sudah ada uang kas sebelumnya?', style: TextStyle(fontWeight: FontWeight.w700)),
+                subtitle: const Text('Misal sudah ngumpulin dari bulan Oktober. Saldonya langsung dimasukkan.'),
+                value: _hasOpening,
+                onChanged: (v) => setState(() => _hasOpening = v),
+              ),
+              if (_hasOpening) ...[
+                MoneyField(controller: _opening, label: 'Uang yang sudah terkumpul', onChanged: (_) => setState(() {})),
+                _dateTile('Terkumpul sejak', _openingDate, (d) => setState(() => _openingDate = d),
+                    first: DateTime.now().subtract(const Duration(days: 365 * 5))),
+                Text('Dicatat sebagai "Saldo awal" di riwayat transaksi, jadi tetap transparan.',
+                    style: TextStyle(color: context.pal.muted, fontSize: 12)),
+              ],
+            ]),
+          ),
+          gap,
           TextField(
             controller: _payInfo,
             decoration: fieldDeco(context, 'Info pembayaran (opsional)', hint: 'Contoh: BCA 1234567890 a.n. Rina'),
@@ -344,6 +379,9 @@ class _CreateFundScreenState extends State<CreateFundScreen> {
             Text('Persetujuan: di atas ${rp(parseRp(_threshold.text))} · ${_quorum.label.toLowerCase()}'),
             Text('Transparansi: ${_transparent ? 'terbuka untuk anggota' : 'hanya pengurus'}'),
             Text('Masa tenggang: $_grace hari'),
+            if (_hasOpening && parseRp(_opening.text) > 0)
+              Text('Saldo awal: ${rp(parseRp(_opening.text))} (terkumpul sejak ${fmtDate(_openingDate)})',
+                  style: const TextStyle(fontWeight: FontWeight.w700)),
             const SizedBox(height: 8),
             Text('Kamu akan menjadi Pemilik kas ini.', style: TextStyle(color: context.pal.muted)),
           ]),

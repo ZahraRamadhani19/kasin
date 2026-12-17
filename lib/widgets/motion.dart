@@ -164,3 +164,35 @@ Color shiftHue(Color c, double degrees, {double lighten = 0}) {
       .withLightness((h.lightness + lighten).clamp(0.0, 1.0))
       .toColor();
 }
+
+/// Bergoyang seperti melambai, lalu diam sebentar, berulang.
+class Wiggle extends StatefulWidget {
+  final Widget child;
+  const Wiggle({super.key, required this.child});
+
+  @override
+  State<Wiggle> createState() => _WiggleState();
+}
+
+class _WiggleState extends State<Wiggle> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1800))..repeat();
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _c,
+      builder: (context, child) {
+        final v = _c.value;
+        final angle = v < 0.5 ? sin(v * 2 * pi * 3) * 0.35 : 0.0;
+        return Transform.rotate(angle: angle, alignment: Alignment.bottomRight, child: child);
+      },
+      child: widget.child,
+    );
+  }
+}

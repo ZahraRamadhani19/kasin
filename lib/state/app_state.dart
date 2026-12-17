@@ -708,6 +708,9 @@ class AppState extends ChangeNotifier {
     int planAmount = 0,
     Freq planFreq = Freq.weekly,
     DateTime? planStart,
+    int openingBalance = 0,
+    DateTime? openingDate,
+    String openingNote = '',
   }) {
     final f = _createFundRaw(
       ownerUserId: currentUserId!,
@@ -731,6 +734,22 @@ class AppState extends ChangeNotifier {
       planFreq: planFreq,
       planStart: planStart,
     );
+    if (openingBalance > 0) {
+      final when = openingDate ?? DateTime.now();
+      txns.add(Txn(
+        id: newId(),
+        fundId: f.id,
+        dir: TxnDir.masuk,
+        amount: openingBalance,
+        source: 'saldo_awal',
+        category: 'Saldo awal',
+        date: when,
+        note: openingNote.trim().isEmpty ? 'Uang kas yang sudah terkumpul sebelum memakai KASIN' : openingNote.trim(),
+        createdBy: currentUserId!,
+        createdAt: DateTime.now(),
+      ));
+      _log(f.id, currentUserId!, 'Mencatat saldo awal', '${rp(openingBalance)} · terkumpul sejak ${fmtDate(when)}');
+    }
     _commit();
     return f;
   }

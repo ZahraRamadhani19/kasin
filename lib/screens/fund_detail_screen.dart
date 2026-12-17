@@ -454,6 +454,7 @@ String sourceLabel(String source) => switch (source) {
       'expense' => 'Pengeluaran',
       'reimburse' => 'Reimburse anggota',
       'koreksi' => 'Transaksi koreksi',
+      'saldo_awal' => 'Saldo awal (sebelum pakai KASIN)',
       _ => 'Pemasukan lain',
     };
 
