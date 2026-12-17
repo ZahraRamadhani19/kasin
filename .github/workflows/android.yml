@@ -22,14 +22,18 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
-      - name: Siapkan folder android bila belum ada
-        run: test -d android || flutter create . --platforms android --project-name kasin
+      # Folder android dibuat ulang dengan Flutter versi server, supaya versi
+      # Gradle/Android Gradle Plugin-nya selalu cocok (folder lama bikin build gagal).
+      - name: Siapkan folder android terbaru
+        run: |
+          rm -rf android
+          flutter create . --platforms android --project-name kasin --org id.kasin
       - run: flutter pub get
       - run: dart run tool/setup_platform.dart
       - run: dart run flutter_launcher_icons
       - run: dart run flutter_native_splash:create
       - name: Build APK
-        run: flutter build apk --release
+        run: flutter build apk --release --android-skip-build-dependency-validation
       - run: cp build/app/outputs/flutter-apk/app-release.apk kasin.apk
       - uses: softprops/action-gh-release@v3
         with:
