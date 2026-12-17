@@ -94,6 +94,7 @@ const _siteUrl = 'https://zahraramadhani19.github.io/kasin/';
 
 const _ogMeta = """
   <!-- kasin-og:start -->
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="KASIN">
   <meta property="og:title" content="KASIN · Sistem Manajemen Keuangan Kolektif">
