@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../models/models.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
+import '../utils/backup.dart';
 import '../utils/format.dart';
 import '../utils/responsive.dart';
 import '../widgets/common.dart';
@@ -150,6 +151,44 @@ class _ReportTabState extends State<ReportTab> {
             ),
           ),
         ]),
+        if (s.canManage(widget.fundId)) ...[
+          const SizedBox(height: 20),
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(18),
+              color: fade(kGood, .08),
+              border: Border.all(color: fade(kGood, .35)),
+            ),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Row(children: [
+                Icon(Icons.cloud_download_rounded, color: kGood),
+                SizedBox(width: 8),
+                Expanded(child: Text('Cadangan data kas', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15))),
+              ]),
+              const SizedBox(height: 6),
+              Text('Unduh semua anggota, transaksi, tagihan, pembayaran, dan pengajuan dalam satu file (bisa dibuka di Excel / Google Sheets). '
+                  'Simpan di Google Drive sebagai cadangan. Isinya data pribadi anggota, jadi jangan dibagikan sembarangan.',
+                  style: TextStyle(color: context.pal.muted, fontSize: 12.5)),
+              const SizedBox(height: 12),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(backgroundColor: kGood),
+                  icon: const Icon(Icons.download_rounded),
+                  label: const Text('Unduh cadangan (CSV)'),
+                  onPressed: () async {
+                    try {
+                      await shareCsvBackup(s.backupFileName(widget.fundId), s.backupCsv(widget.fundId));
+                    } catch (e) {
+                      if (context.mounted) toast(context, 'Gagal membuat cadangan: $e');
+                    }
+                  },
+                ),
+              ),
+            ]),
+          ),
+        ],
       ],
     );
   }

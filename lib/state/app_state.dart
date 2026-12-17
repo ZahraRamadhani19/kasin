@@ -1434,6 +1434,77 @@ class AppState extends ChangeNotifier {
         'Tercatat di aplikasi KASIN ✅';
   }
 
+  /// Nama file cadangan, contoh: KASIN-Kas-Kelas-2026-12-17.csv
+  String backupFileName(String fundId) {
+    final f = fundById(fundId)!;
+    final clean = f.name.replaceAll(RegExp(r'[^A-Za-z0-9]+'), '-').replaceAll(RegExp(r'^-+|-+$'), '');
+    final d = DateTime.now();
+    String two(int n) => n.toString().padLeft(2, '0');
+    return 'KASIN-${clean.isEmpty ? 'kas' : clean}-${d.year}-${two(d.month)}-${two(d.day)}.csv';
+  }
+
+  /// Cadangan lengkap satu kas dalam format CSV (bisa dibuka di Excel / Google Sheets).
+  /// Pemisah titik koma (;) supaya Excel berbahasa Indonesia langsung rapi per kolom.
+  String backupCsv(String fundId) {
+    final f = fundById(fundId)!;
+    final out = StringBuffer();
+    String c(Object? v) {
+      final t = (v ?? '').toString().replaceAll('\r', ' ').replaceAll('\n', ' ');
+      return (t.contains(';') || t.contains('"')) ? '"${t.replaceAll('"', '""')}"' : t;
+    }
+    void row(List<Object?> cells) => out.writeln(cells.map(c).join(';'));
+    String d(DateTime? x) => x == null ? '' : '${x.year}-${x.month.toString().padLeft(2, '0')}-${x.day.toString().padLeft(2, '0')}';
+
+    row(['CADANGAN KASIN']);
+    row(['Nama kas', f.name]);
+    row(['Jenis', f.typeLabel.isEmpty ? f.mode.label : f.typeLabel]);
+    row(['Saldo saat ini', balance(fundId)]);
+    row(['Diunduh', fmtDateTime(DateTime.now())]);
+    row(['Diunduh oleh', currentUser?.name ?? '-']);
+    out.writeln();
+
+    row(['ANGGOTA']);
+    row(['Nama', 'Peran', 'Telepon', 'Punya akun', 'Aktif', 'Bergabung']);
+    for (final m in memberships.where((m) => m.fundId == fundId)) {
+      row([m.displayName, m.role.label, m.phone, m.userId != null ? 'Ya' : 'Tidak', m.active ? 'Ya' : 'Tidak', d(m.joinedAt)]);
+    }
+    out.writeln();
+
+    row(['TRANSAKSI (BUKU KAS)']);
+    row(['Tanggal', 'Arah', 'Jumlah', 'Kategori', 'Sumber', 'Keterangan', 'Dicatat oleh', 'Dikoreksi']);
+    final ts = txns.where((t) => t.fundId == fundId).toList()..sort((a, b) => a.date.compareTo(b.date));
+    for (final t in ts) {
+      row([d(t.date), t.dir == TxnDir.masuk ? 'Masuk' : 'Keluar', t.amount, t.category, t.source, t.note, userName(t.createdBy), t.corrected ? 'Ya' : '']);
+    }
+    out.writeln();
+
+    row(['TAGIHAN IURAN']);
+    row(['Anggota', 'Periode', 'Jumlah', 'Jatuh tempo', 'Status', 'Dibayar']);
+    final bs = bills.where((b) => b.fundId == fundId).toList()
+      ..sort((a, b) => a.due.compareTo(b.due) != 0 ? a.due.compareTo(b.due) : memberName(a.membershipId).compareTo(memberName(b.membershipId)));
+    for (final b in bs) {
+      row([memberName(b.membershipId), b.period, b.amount, d(b.due), b.status.label, d(b.paidAt)]);
+    }
+    out.writeln();
+
+    row(['PEMBAYARAN']);
+    row(['Tanggal', 'Anggota', 'Jumlah', 'Metode', 'Status', 'Catatan / alasan', 'Diverifikasi oleh']);
+    final ps = payments.where((p) => p.fundId == fundId).toList()..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    for (final p in ps) {
+      final st = switch (p.status) { PayStatus.approved => 'Diterima', PayStatus.pending => 'Menunggu', PayStatus.rejected => 'Ditolak/dibatalkan' };
+      row([d(p.createdAt), memberName(p.membershipId), p.amount, p.method.label, st, p.rejectReason ?? p.note, p.verifiedBy == null ? '' : userName(p.verifiedBy!)]);
+    }
+    out.writeln();
+
+    row(['PENGAJUAN DANA']);
+    row(['Tanggal', 'Pengaju', 'Jumlah', 'Kategori', 'Alasan', 'Status']);
+    final rs = requests.where((r) => r.fundId == fundId).toList()..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    for (final r in rs) {
+      row([d(r.createdAt), memberName(r.requesterId), r.amount, r.category, r.reason, r.status.label]);
+    }
+    return out.toString();
+  }
+
   /// Batalkan pembayaran yang sudah disetujui (misal salah setujui / uang ternyata belum masuk).
   /// Saldo dikurangi lewat transaksi koreksi, tagihannya kembali "belum bayar", dan anggota diberi tahu.
   OpResult cancelPayment(String paymentId, String reason) {
