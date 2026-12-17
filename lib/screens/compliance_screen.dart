@@ -113,7 +113,7 @@ class _ComplianceScreenState extends State<ComplianceScreen> {
   bool _onlyLate = false;
 
   String _short(Period p) {
-    if (p.label.startsWith('Minggu ')) return 'M${p.index + 1}';
+    if (p.label.startsWith('Minggu ')) return 'M${(p.due.day - 1) ~/ 7 + 1 > 4 ? 4 : (p.due.day - 1) ~/ 7 + 1} ${monthShort(p.due.month)}';
     if (p.label.startsWith('Periode ')) return 'P${p.index + 1}';
     final first = p.label.split(' ').first;
     return first.length > 3 ? first.substring(0, 3) : first;

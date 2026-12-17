@@ -771,14 +771,30 @@ class AppState extends ChangeNotifier {
       .fold(0, (s, b) => s + b.amount);
 
   DateTime _dueFor(BillingPlan p, int i) => switch (p.freq) {
-        Freq.weekly => DateTime(p.start.year, p.start.month, p.start.day + 7 * i),
+        Freq.weekly => _weekSlot(p.start, i),
         Freq.biweekly => DateTime(p.start.year, p.start.month, p.start.day + 14 * i),
         Freq.monthly => DateTime(p.start.year, p.start.month + i, p.start.day),
         Freq.once => dateOnly(p.start),
       };
 
+  /// Iuran mingguan = 4 minggu per bulan kalender:
+  /// Minggu 1 = tgl 1–7, Minggu 2 = 8–14, Minggu 3 = 15–21, Minggu 4 = 22–akhir bulan.
+  /// Tagihan ke-0 jatuh di minggu yang memuat tanggal mulai iuran.
+  DateTime _weekSlot(DateTime start, int i) {
+    final first = min((start.day - 1) ~/ 7, 3);
+    final total = first + i;
+    return DateTime(start.year, start.month + total ~/ 4, (total % 4) * 7 + 1);
+  }
+
+  String _weekLabel(DateTime d) {
+    final w = min((d.day - 1) ~/ 7 + 1, 4);
+    final a = DateTime(d.year, d.month, (w - 1) * 7 + 1);
+    final b = w < 4 ? DateTime(d.year, d.month, a.day + 6) : DateTime(d.year, d.month + 1, 0);
+    return 'Minggu $w ${monthName(d.month)} (${dayRange(a, b)})';
+  }
+
   String _periodLabel(BillingPlan p, int i, DateTime due) => switch (p.freq) {
-        Freq.weekly => 'Minggu ${i + 1} (${dayRange(due, due.add(const Duration(days: 6)))})',
+        Freq.weekly => _weekLabel(due),
         Freq.biweekly => 'Periode ${i + 1} (${dayRange(due, due.add(const Duration(days: 13)))})',
         Freq.monthly => '${monthName(due.month)} ${due.year}',
         Freq.once => p.name,
@@ -792,8 +808,11 @@ class AppState extends ChangeNotifier {
       final p = planMap[b.planId];
       if (p == null || (p.freq != Freq.weekly && p.freq != Freq.biweekly)) continue;
       if (!b.period.startsWith('Minggu ') && !b.period.startsWith('Periode ')) continue;
-      final label = _periodLabel(p, b.periodIndex, b.due);
+      final slot = _dueFor(p, b.periodIndex);
+      final label = _periodLabel(p, b.periodIndex, slot);
       if (b.period != label) b.period = label;
+      // tagihan mingguan yang belum lunas ikut jatuh tempo di awal minggunya
+      if (p.freq == Freq.weekly && b.status != BillStatus.paid && b.status != BillStatus.waived && b.due != slot) b.due = slot;
     }
     final horizon = dateOnly(DateTime.now()).add(const Duration(days: 7));
     final existing = <String>{for (final b in bills) '${b.planId}|${b.membershipId}|${b.periodIndex}'};
