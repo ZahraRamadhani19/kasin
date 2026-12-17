@@ -97,24 +97,128 @@ class _HomeShellState extends State<HomeShell> {
     // HP: menu di bawah.
     return Scaffold(
       body: SafeArea(bottom: false, child: body),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _index,
-        onDestinationSelected: open,
-        labelBehavior: Screen.isNarrow(context) ? NavigationDestinationLabelBehavior.onlyShowSelected : null,
-        destinations: [
-          for (final it in items)
-            NavigationDestination(
-              icon: Badge(
-                isLabelVisible: it.badge > 0,
-                label: Text('${it.badge}'),
-                backgroundColor: p.primary,
-                textColor: p.onPrimary,
-                child: Icon(it.icon, color: p.muted),
+      bottomNavigationBar: _FloatingNav(index: _index, items: items, onSelect: open),
+    );
+  }
+}
+
+/// Menu bawah melengkung: tombol aktif "melompat" keluar jadi lingkaran.
+class _FloatingNav extends StatelessWidget {
+  final int index;
+  final List<_NavItem> items;
+  final ValueChanged<int> onSelect;
+  const _FloatingNav({required this.index, required this.items, required this.onSelect});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal;
+    const barH = 72.0, bubble = 54.0, lift = 26.0;
+    final narrow = Screen.isNarrow(context);
+    final c1 = shiftHue(p.primary, -8, lighten: -0.18);
+    final c2 = shiftHue(p.primary, 12, lighten: -0.30);
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+        child: SizedBox(
+          height: barH + lift,
+          child: LayoutBuilder(builder: (context, c) {
+            final w = c.maxWidth / items.length;
+            return Stack(clipBehavior: Clip.none, children: [
+              // badan menu
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                height: barH,
+                child: Container(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(colors: [c1, c2]),
+                    borderRadius: BorderRadius.circular(barH / 2),
+                    boxShadow: [BoxShadow(color: fade(c2, 0.45), blurRadius: 24, offset: const Offset(0, 10), spreadRadius: -6)],
+                  ),
+                ),
               ),
-              selectedIcon: Icon(it.selectedIcon, color: p.primaryText),
-              label: it.label,
-            ),
-        ],
+              // label dan ikon tiap menu
+              for (var i = 0; i < items.length; i++)
+                Positioned(
+                  left: w * i,
+                  width: w,
+                  bottom: 0,
+                  height: barH,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => onSelect(i),
+                    child: Column(mainAxisAlignment: MainAxisAlignment.end, children: [
+                      AnimatedOpacity(
+                        duration: const Duration(milliseconds: 200),
+                        opacity: i == index ? 0 : 1,
+                        child: Badge(
+                          isLabelVisible: items[i].badge > 0,
+                          label: Text('${items[i].badge}'),
+                          backgroundColor: const Color(0xFFF5B301),
+                          textColor: const Color(0xFF3B0A2A),
+                          child: Icon(items[i].icon, color: Colors.white.withAlpha(210), size: 25),
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      AnimatedDefaultTextStyle(
+                        duration: const Duration(milliseconds: 250),
+                        style: TextStyle(
+                          color: i == index ? Colors.white : Colors.white.withAlpha(200),
+                          fontSize: narrow ? 10.5 : 12,
+                          fontWeight: i == index ? FontWeight.w900 : FontWeight.w600,
+                        ),
+                        child: Text(items[i].label, maxLines: 1, overflow: TextOverflow.fade, softWrap: false),
+                      ),
+                      const SizedBox(height: 11),
+                    ]),
+                  ),
+                ),
+              // lingkaran yang meluncur ke menu aktif
+              AnimatedPositioned(
+                duration: const Duration(milliseconds: 480),
+                curve: Curves.easeOutBack,
+                left: w * index + (w - bubble) / 2 - 7,
+                top: 0,
+                child: IgnorePointer(
+                  child: Container(
+                    width: bubble + 14,
+                    height: bubble + 14,
+                    padding: const EdgeInsets.all(7),
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: p.bg,
+                      boxShadow: [BoxShadow(color: fade(c2, 0.30), blurRadius: 16, offset: const Offset(0, 6))],
+                    ),
+                    child: Container(
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: LinearGradient(colors: [c1, c2], begin: Alignment.topLeft, end: Alignment.bottomRight),
+                        border: Border.all(color: Colors.white.withAlpha(70), width: 2),
+                      ),
+                      child: AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 350),
+                        transitionBuilder: (child, a) => ScaleTransition(
+                          scale: CurvedAnimation(parent: a, curve: Curves.easeOutBack),
+                          child: RotationTransition(turns: Tween(begin: -0.15, end: 0.0).animate(a), child: child),
+                        ),
+                        child: Badge(
+                          key: ValueKey(index),
+                          isLabelVisible: items[index].badge > 0,
+                          label: Text('${items[index].badge}'),
+                          backgroundColor: const Color(0xFFF5B301),
+                          textColor: const Color(0xFF3B0A2A),
+                          child: Icon(items[index].selectedIcon, color: const Color(0xFFFFE89A), size: 26),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ]);
+          }),
+        ),
       ),
     );
   }

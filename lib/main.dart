@@ -76,7 +76,8 @@ class _KasinAppState extends State<KasinApp> with WidgetsBindingObserver {
           opacity: anim,
           child: ScaleTransition(scale: Tween<double>(begin: 0.96, end: 1).animate(anim), child: child),
         ),
-        child: KeyedSubtree(key: ValueKey('$_splashDone-$loggedIn'), child: home),
+        // kunci hanya splash: pindah login ↔ beranda langsung, tanpa dua layar hidup bersamaan
+        child: KeyedSubtree(key: ValueKey('splash-$_splashDone'), child: KeyedSubtree(key: ValueKey('in-$loggedIn'), child: home)),
       ),
     );
   }

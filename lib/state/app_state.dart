@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/templates.dart';
@@ -968,10 +969,14 @@ class AppState extends ChangeNotifier {
     GoogleAuth.instance.signOut();
     if (cloud) {
       Cloud.instance.signOut();
-      _clear();
-      _base.clear();
-      _ver.clear();
-      _notifBase.clear();
+      // data dibersihkan setelah layar login tampil, supaya layar lama tidak membaca data kosong
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (currentUserId != null) return;
+        _clear();
+        _base.clear();
+        _ver.clear();
+        _notifBase.clear();
+      });
     }
     currentUserId = null;
     _prefs?.remove(_sessionKey);
