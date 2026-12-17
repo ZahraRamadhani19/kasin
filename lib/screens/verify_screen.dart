@@ -26,7 +26,7 @@ class VerifyScreen extends StatelessWidget {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
         children: [
-          Text('${fund.name} · ${list.length} menunggu', style: const TextStyle(color: kMuted)),
+          Text('${fund.name} · ${list.length} menunggu', style: TextStyle(color: context.pal.muted)),
           const SizedBox(height: 8),
           if (list.isEmpty)
             const EmptyState(icon: Icons.task_alt, text: 'Tidak ada pembayaran yang menunggu verifikasi.'),
@@ -73,8 +73,8 @@ class _PaymentCard extends StatelessWidget {
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(s.memberName(p.membershipId), style: const TextStyle(fontWeight: FontWeight.w700)),
               Text(rp(p.amount), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
-              Text(periods.isEmpty ? 'Setoran bebas' : periods, style: const TextStyle(color: kMuted, fontSize: 12)),
-              Text('${p.method.label} · ${fmtDateTime(p.createdAt)}', style: const TextStyle(color: kMuted, fontSize: 12)),
+              Text(periods.isEmpty ? 'Setoran bebas' : periods, style: TextStyle(color: context.pal.muted, fontSize: 12)),
+              Text('${p.method.label} · ${fmtDateTime(p.createdAt)}', style: TextStyle(color: context.pal.muted, fontSize: 12)),
               if (p.proofPath == null && p.method != PayMethod.tunai)
                 const Text('Bukti tidak tersedia di data demo', style: TextStyle(color: kWarn, fontSize: 12)),
             ]),
@@ -85,7 +85,7 @@ class _PaymentCard extends StatelessWidget {
           Text('"${p.note}"', style: const TextStyle(fontStyle: FontStyle.italic)),
         ],
         const SizedBox(height: 8),
-        const Text('Cocokkan dengan mutasi rekening sebelum menyetujui.', style: TextStyle(color: kMuted, fontSize: 12)),
+        Text('Cocokkan dengan mutasi rekening sebelum menyetujui.', style: TextStyle(color: context.pal.muted, fontSize: 12)),
         const SizedBox(height: 8),
         Row(children: [
           Expanded(

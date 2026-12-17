@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <!--
+    If you are serving your web app in a path other than the root, change the
+    href value below to reflect the base path you are serving from.
+
+    The path provided below has to start and end with a slash "/" in order for
+    it to work correctly.
+
+    For more details:
+    * https://developer.mozilla.org/en-US/docs/Web/HTML/Element/base
+
+    This is a placeholder for base href that will be replaced by the value of
+    the `--base-href` argument provided to `flutter build`.
+  -->
+  <base href="$FLUTTER_BASE_HREF">
+
+  <meta charset="UTF-8">
+  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="description" content="Kas bersama, catatan terang. Kelola kas kelas, organisasi, keluarga, dan liburan dalam satu aplikasi.">
+
+  <!-- iOS meta tags & icons -->
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-title" content="KASIN">
+  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+
+  <!-- Favicon -->
+  <link rel="icon" type="image/png" href="favicon.png"/>
+
+  <title>KASIN</title>
+  <link rel="manifest" href="manifest.json">
+  <style>
+    html, body { background: #D61F69; }
+    #kasin-splash { position: fixed; inset: 0; z-index: 0; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; gap: 18px;
+      background: linear-gradient(135deg, #D61F69, #3B0A2A); font-family: system-ui, sans-serif; color: #fff; }
+    #kasin-splash .logo { width: 96px; height: 96px; border-radius: 30px; background: #fff;
+      display: flex; align-items: center; justify-content: center; box-shadow: 0 14px 30px rgba(0,0,0,.3);
+      animation: kasin-pop 1.4s ease-in-out infinite; }
+    #kasin-splash .name { font-size: 34px; font-weight: 800; letter-spacing: 6px; }
+    #kasin-splash .bar { width: 160px; height: 6px; border-radius: 6px; background: rgba(255,255,255,.25); overflow: hidden; }
+    #kasin-splash .bar i { display: block; width: 40%; height: 100%; border-radius: 6px; background: #fff;
+      animation: kasin-load 1.1s ease-in-out infinite; }
+    @keyframes kasin-pop { 0%,100% { transform: scale(1); } 50% { transform: scale(1.08); } }
+    @keyframes kasin-load { 0% { transform: translateX(-100%); } 100% { transform: translateX(260%); } }
+  </style>
+</head>
+<body>
+  <div id="kasin-splash">
+    <div class="logo">
+      <svg width="54" height="54" viewBox="0 0 24 24" fill="#D61F69" aria-hidden="true">
+        <path d="M21 7.28V5c0-1.1-.9-2-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14c1.1 0 2-.9 2-2v-2.28A2 2 0 0 0 22 15V9a2 2 0 0 0-1-1.72zM20 9v6h-7V9h7zM5 19V5h14v2h-6a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h6v2H5z"/>
+        <circle cx="16" cy="12" r="1.5"/>
+      </svg>
+    </div>
+    <div class="name">KASIN</div>
+    <div class="bar"><i></i></div>
+  </div>
+
+  <!--
+    You can customize the "flutter_bootstrap.js" script.
+    This is useful to provide a custom configuration to the Flutter loader
+    or to give the user feedback during the initialization process.
+
+    For more details:
+    * https://docs.flutter.dev/platform-integration/web/initialization
+  -->
+  <script src="flutter_bootstrap.js" async></script>
+</body>
+</html>

@@ -26,6 +26,7 @@ class _FundSettingsScreenState extends State<FundSettingsScreen> {
   late int _grace;
   late int _color;
   late List<String> _categories;
+  String? _qris;
 
   @override
   void initState() {
@@ -40,6 +41,7 @@ class _FundSettingsScreenState extends State<FundSettingsScreen> {
     _grace = _fund.graceDays;
     _color = _fund.color;
     _categories = List.of(_fund.categories);
+    _qris = _fund.qrisPath;
   }
 
   void _save() {
@@ -54,6 +56,7 @@ class _FundSettingsScreenState extends State<FundSettingsScreen> {
     if (_fund.paymentInfo != _payInfo.text.trim()) changes.add('info pembayaran');
     if (_fund.description != _desc.text.trim()) changes.add('deskripsi');
     if (_fund.color != _color) changes.add('warna');
+    if (_fund.qrisPath != _qris) changes.add('QRIS');
     if (_fund.categories.join('|') != _categories.join('|')) changes.add('kategori');
     _fund
       ..name = _name.text.trim()
@@ -64,7 +67,8 @@ class _FundSettingsScreenState extends State<FundSettingsScreen> {
       ..transparent = _transparent
       ..graceDays = _grace
       ..color = _color
-      ..categories = _categories;
+      ..categories = _categories
+      ..qrisPath = _qris;
     context.read<AppState>().saveFundSettings(_fund, changes.isEmpty ? 'Tanpa perubahan' : changes.join(', '));
     toast(context, 'Pengaturan disimpan.');
     Navigator.pop(context);
@@ -82,7 +86,7 @@ class _FundSettingsScreenState extends State<FundSettingsScreen> {
           title: const Text('Pos tagihan baru'),
           content: SingleChildScrollView(
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-              TextField(controller: name, decoration: const InputDecoration(labelText: 'Nama', hintText: 'Contoh: Patungan jersey')),
+              TextField(controller: name, decoration: fieldDeco(ctx, 'Nama', hint: 'Contoh: Patungan jersey')),
               const SizedBox(height: 8),
               MoneyField(controller: amount, label: 'Nominal per orang'),
               const SizedBox(height: 12),
@@ -133,11 +137,15 @@ class _FundSettingsScreenState extends State<FundSettingsScreen> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
         children: [
-          TextField(controller: _name, decoration: const InputDecoration(labelText: 'Nama kas', border: OutlineInputBorder())),
+          TextField(controller: _name, decoration: fieldDeco(context, 'Nama kas')),
           gap,
-          TextField(controller: _desc, maxLines: 2, decoration: const InputDecoration(labelText: 'Deskripsi', border: OutlineInputBorder())),
+          TextField(controller: _desc, maxLines: 2, decoration: fieldDeco(context, 'Deskripsi')),
           gap,
-          TextField(controller: _payInfo, decoration: const InputDecoration(labelText: 'Info pembayaran', border: OutlineInputBorder())),
+          TextField(controller: _payInfo, decoration: fieldDeco(context, 'Info pembayaran', hint: 'Contoh: BCA 1234567890 a.n. Rina')),
+          gap,
+          ProofPicker(path: _qris, label: 'Gambar QRIS kas (opsional)', onChanged: (v) => setState(() => _qris = v)),
+          const SizedBox(height: 4),
+          Text('QRIS tampil di layar bayar, jadi anggota tinggal scan.', style: TextStyle(color: context.pal.muted, fontSize: 12)),
           const SectionTitle('Aturan pengeluaran'),
           MoneyField(controller: _threshold, label: 'Ambang persetujuan'),
           gap,
@@ -187,7 +195,7 @@ class _FundSettingsScreenState extends State<FundSettingsScreen> {
             'Pos tagihan',
             trailing: TextButton.icon(icon: const Icon(Icons.add, size: 18), label: const Text('Tambah'), onPressed: () => _addPlan(s)),
           ),
-          if (plans.isEmpty) const Text('Belum ada pos tagihan.', style: TextStyle(color: kMuted)),
+          if (plans.isEmpty) Text('Belum ada pos tagihan.', style: TextStyle(color: context.pal.muted)),
           Panel(
             padding: const EdgeInsets.symmetric(vertical: 4),
             child: Column(children: [
@@ -201,8 +209,8 @@ class _FundSettingsScreenState extends State<FundSettingsScreen> {
             ]),
           ),
           const SizedBox(height: 4),
-          const Text('Menonaktifkan pos tagihan menghentikan tagihan berikutnya. Tagihan lama tetap tercatat.',
-              style: TextStyle(color: kMuted, fontSize: 12)),
+          Text('Menonaktifkan pos tagihan menghentikan tagihan berikutnya. Tagihan lama tetap tercatat.',
+              style: TextStyle(color: context.pal.muted, fontSize: 12)),
           const SectionTitle('Zona berbahaya'),
           OutlinedButton.icon(
             style: OutlinedButton.styleFrom(foregroundColor: kBad),

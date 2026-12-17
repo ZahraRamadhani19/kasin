@@ -1,11 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../data/badges.dart';
 import '../models/models.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import '../utils/format.dart';
+import '../utils/responsive.dart';
 import '../widgets/common.dart';
+import '../widgets/decor.dart';
+import '../widgets/motion.dart';
 import 'fund_detail_screen.dart';
 
 class ProfilePage extends StatelessWidget {
@@ -14,54 +18,109 @@ class ProfilePage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
+    final p = context.pal;
     final u = s.currentUser!;
     final funds = s.myFunds;
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-      children: [
-        const Text('Profil', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800)),
-        const SizedBox(height: 16),
-        Panel(
-          child: Row(children: [
-            Avatar(u.name, radius: 30),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(u.name, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
-                Text(u.email, style: const TextStyle(color: kMuted)),
-                if (u.phone.isNotEmpty) Text(u.phone, style: const TextStyle(color: kMuted)),
-              ]),
-            ),
-            IconButton(icon: const Icon(Icons.edit_outlined), onPressed: () => _editProfile(context, u)),
+    final stats = s.myStats();
+    final badges = badgesFor(stats);
+    final earned = badges.where((b) => b.earned).length;
+
+    final desktop = Screen.width(context) >= 1000;
+
+    final heroCard = HeroCard(
+          color: p.hero,
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              CircleAvatar(
+                radius: 30,
+                backgroundColor: p.primary,
+                child: Text(initials(u.name), style: TextStyle(color: p.onPrimary, fontWeight: FontWeight.w800, fontSize: 20)),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(u.name, style: TextStyle(color: p.heroInk, fontSize: 19, fontWeight: FontWeight.w800)),
+                  Text(u.email, style: TextStyle(color: p.heroMuted, fontSize: 13)),
+                ]),
+              ),
+              IconButton(
+                tooltip: 'Ubah profil',
+                icon: Icon(Icons.edit_rounded, color: p.heroInk),
+                onPressed: () => _editProfile(context, u),
+              ),
+            ]),
+            const SizedBox(height: 18),
+            Row(children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                decoration: BoxDecoration(color: p.primary, borderRadius: BorderRadius.circular(20)),
+                child: Text('Lv ${stats.levelNumber} · ${stats.level}',
+                    style: TextStyle(color: p.onPrimary, fontWeight: FontWeight.w800, fontSize: 12)),
+              ),
+              const Spacer(),
+              Text(stats.nextLevel == null ? 'Level tertinggi!' : '${stats.toNextLevel} lagi ke ${stats.nextLevel}',
+                  style: TextStyle(color: p.heroMuted, fontSize: 12)),
+            ]),
+            const SizedBox(height: 8),
+            ProgressBar(value: stats.levelProgress, color: p.primary, background: p.heroTile),
+            const SizedBox(height: 16),
+            Row(children: [
+              Expanded(child: _HeroStat(value: '${stats.streak}', label: 'Streak', icon: Icons.local_fire_department_rounded)),
+              Expanded(child: _HeroStat(value: '${stats.best}', label: 'Rekor', icon: Icons.emoji_events_rounded)),
+              Expanded(child: _HeroStat(value: '${stats.onTime}', label: 'Tepat waktu', icon: Icons.check_circle_rounded)),
+            ]),
           ]),
-        ),
-        const SectionTitle('Peranku di setiap kas'),
+        );
+
+    final badgeSection = <Widget>[
+      SectionTitle('Lencana', trailing: Pill('$earned/${badges.length} terbuka', color: p.primaryText)),
+      LayoutBuilder(builder: (context, c) {
+        final cols = c.maxWidth >= 560 ? 4 : 3;
+        final w = (c.maxWidth - (cols - 1) * 10) / cols;
+        return Wrap(spacing: 10, runSpacing: 10, children: [
+          for (var i = 0; i < badges.length; i++) SizedBox(width: w, child: FadeSlideIn(index: i, child: BadgeTile(badges[i]))),
+        ]);
+      }),
+    ];
+
+    final roleSection = <Widget>[
+      const SectionTitle('Peranku di setiap kas'),
         Panel(
           padding: const EdgeInsets.symmetric(vertical: 4),
           child: Column(children: [
             for (final f in funds)
               ListTile(
-                leading: CircleAvatar(radius: 6, backgroundColor: Color(f.color)),
-                title: Text(f.name),
-                subtitle: Text(f.mode.label),
+                leading: Container(width: 12, height: 12, decoration: BoxDecoration(color: Color(f.color), shape: BoxShape.circle)),
+                title: Text(f.name, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+                subtitle: Text(f.mode.label, style: TextStyle(color: p.muted, fontSize: 12)),
                 trailing: RolePill(s.myRole(f.id) ?? Role.member),
-                onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => FundDetailScreen(fundId: f.id))),
+                onTap: () => Navigator.push(context, pageRoute((_) => FundDetailScreen(fundId: f.id))),
               ),
             if (funds.isEmpty) const ListTile(title: Text('Belum bergabung ke kas mana pun.')),
           ]),
         ),
-        const SectionTitle('Lainnya'),
+    ];
+
+    final settingsSection = <Widget>[
+      const SectionTitle('Pengaturan'),
         Panel(
           padding: const EdgeInsets.symmetric(vertical: 4),
           child: Column(children: [
+            SwitchListTile(
+              secondary: IconTile(s.darkMode ? Icons.dark_mode_rounded : Icons.light_mode_rounded, color: p.primary, size: 38),
+              title: const Text('Mode gelap', style: TextStyle(fontWeight: FontWeight.w700)),
+              subtitle: Text(s.darkMode ? 'Tema Midnight' : 'Tema Rose', style: TextStyle(color: p.muted, fontSize: 12)),
+              value: s.darkMode,
+              onChanged: s.setDarkMode,
+            ),
             ListTile(
-              leading: const Icon(Icons.info_outline),
-              title: const Text('Tentang KASIN'),
-              subtitle: const Text('Sistem Manajemen Keuangan Kolektif · v1.0'),
+              leading: const IconTile(Icons.info_rounded, color: Color(0xFF0284C7), size: 38),
+              title: const Text('Tentang KASIN', style: TextStyle(fontWeight: FontWeight.w700)),
+              subtitle: Text('Sistem Manajemen Keuangan Kolektif · v2.0', style: TextStyle(color: p.muted, fontSize: 12)),
               onTap: () => showAboutDialog(
                 context: context,
                 applicationName: 'KASIN',
-                applicationVersion: '1.0.0',
+                applicationVersion: '2.0.0',
                 children: const [
                   Text('Satu aplikasi untuk mengelola banyak kas: kelas, organisasi, keluarga, liburan, dan pribadi. '
                       'Saldo dihitung dari buku kas, transaksi tidak pernah dihapus, dan semua perubahan tercatat di log audit.'),
@@ -69,9 +128,9 @@ class ProfilePage extends StatelessWidget {
               ),
             ),
             ListTile(
-              leading: const Icon(Icons.restart_alt),
-              title: const Text('Reset data demo'),
-              subtitle: const Text('Kembalikan semua data ke contoh awal'),
+              leading: const IconTile(Icons.restart_alt_rounded, color: kWarn, size: 38),
+              title: const Text('Reset data demo', style: TextStyle(fontWeight: FontWeight.w700)),
+              subtitle: Text('Kembalikan semua data ke contoh awal', style: TextStyle(color: p.muted, fontSize: 12)),
               onTap: () async {
                 final ok = await confirm(context,
                     title: 'Reset data demo?', message: 'Semua data di perangkat ini akan diganti dengan data contoh.', ok: 'Reset', danger: true);
@@ -79,15 +138,51 @@ class ProfilePage extends StatelessWidget {
               },
             ),
             ListTile(
-              leading: const Icon(Icons.logout, color: kBad),
-              title: const Text('Keluar', style: TextStyle(color: kBad)),
+              leading: const IconTile(Icons.logout_rounded, color: kBad, size: 38),
+              title: const Text('Keluar', style: TextStyle(color: kBad, fontWeight: FontWeight.w700)),
               onTap: () => context.read<AppState>().logout(),
             ),
           ]),
         ),
         const SizedBox(height: 16),
-        Center(child: Text('Data tersimpan di perangkat · ${fmtDate(DateTime.now())}', style: const TextStyle(color: kMuted, fontSize: 12))),
-      ],
+        Center(child: Text('Data tersimpan di perangkat ini', style: TextStyle(color: p.muted, fontSize: 12))),
+    ];
+
+    final pad = desktop ? 36.0 : 20.0;
+    return Backdrop(
+      child: ListView(
+        padding: EdgeInsets.fromLTRB(pad, desktop ? 28 : 16, pad, 28),
+        children: [
+          MaxWidth(
+            maxWidth: 1160,
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              const FadeSlideIn(child: PageTitle('Profil', subtitle: 'Level, lencana, dan pengaturan akunmu')),
+              const SizedBox(height: 16),
+              if (desktop)
+                Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Expanded(
+                    flex: 5,
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                      FadeSlideIn(index: 1, child: heroCard),
+                      ...settingsSection,
+                    ]),
+                  ),
+                  const SizedBox(width: 24),
+                  Expanded(
+                    flex: 6,
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [...badgeSection, ...roleSection]),
+                  ),
+                ])
+              else ...[
+                FadeSlideIn(index: 1, child: heroCard),
+                ...badgeSection,
+                ...roleSection,
+                ...settingsSection,
+              ],
+            ]),
+          ),
+        ],
+      ),
     );
   }
 
@@ -99,8 +194,9 @@ class ProfilePage extends StatelessWidget {
       builder: (ctx) => AlertDialog(
         title: const Text('Ubah profil'),
         content: Column(mainAxisSize: MainAxisSize.min, children: [
-          TextField(controller: name, decoration: const InputDecoration(labelText: 'Nama')),
-          TextField(controller: phone, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'No. HP')),
+          TextField(controller: name, decoration: fieldDeco(ctx, 'Nama')),
+          const SizedBox(height: 10),
+          TextField(controller: phone, keyboardType: TextInputType.phone, decoration: fieldDeco(ctx, 'No. WhatsApp')),
         ]),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
@@ -111,5 +207,25 @@ class ProfilePage extends StatelessWidget {
     if (ok == true && context.mounted) {
       showResult(context, context.read<AppState>().updateProfile(name: name.text, phone: phone.text));
     }
+  }
+}
+
+class _HeroStat extends StatelessWidget {
+  final String value;
+  final String label;
+  final IconData icon;
+  const _HeroStat({required this.value, required this.label, required this.icon});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal;
+    return Column(children: [
+      Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+        Icon(icon, color: const Color(0xFFFFB37A), size: 18),
+        const SizedBox(width: 4),
+        Text(value, style: TextStyle(color: p.heroInk, fontSize: 20, fontWeight: FontWeight.w800)),
+      ]),
+      Text(label, style: TextStyle(color: p.heroMuted, fontSize: 11.5)),
+    ]);
   }
 }

@@ -5,7 +5,17 @@ import '../models/models.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import '../utils/format.dart';
+import '../utils/responsive.dart';
 import '../widgets/common.dart';
+
+(DateTime, DateTime, String) _monthRange(int offset) {
+  final now = DateTime.now();
+  final start = DateTime(now.year, now.month - offset, 1);
+  final end = DateTime(start.year, start.month + 1, 1);
+  return (start, end, '${monthName(start.month)} ${start.year}');
+}
+
+// ================================================================ Laporan
 
 class ReportTab extends StatefulWidget {
   final String fundId;
@@ -21,12 +31,8 @@ class _ReportTabState extends State<ReportTab> {
   (DateTime, DateTime, String) _range() {
     final now = DateTime.now();
     return switch (_period) {
-      0 => (DateTime(now.year, now.month, 1), DateTime(now.year, now.month + 1, 1), '${monthName(now.month)} ${now.year}'),
-      1 => (
-          DateTime(now.year, now.month - 1, 1),
-          DateTime(now.year, now.month, 1),
-          '${monthName(DateTime(now.year, now.month - 1, 1).month)} ${DateTime(now.year, now.month - 1, 1).year}'
-        ),
+      0 => _monthRange(0),
+      1 => _monthRange(1),
       2 => (DateTime(now.year, 1, 1), DateTime(now.year + 1, 1, 1), 'Tahun ${now.year}'),
       _ => (DateTime(2000), DateTime(now.year, now.month, now.day + 1), 'Sejak kas dibuat'),
     };
@@ -35,6 +41,7 @@ class _ReportTabState extends State<ReportTab> {
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
+    final p = context.pal;
     final fund = s.fundById(widget.fundId)!;
     final color = Color(fund.color);
     final (from, to, label) = _range();
@@ -42,33 +49,60 @@ class _ReportTabState extends State<ReportTab> {
     final series = s.balanceSeries(widget.fundId);
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+      padding: const EdgeInsets.fromLTRB(20, 10, 20, 28),
       children: [
+        if (!s.isPersonal(widget.fundId))
+          Panel(
+            color: p.tint(const Color(0xFFF97316)),
+            border: false,
+            onTap: () => Navigator.push(context, pageRoute((_) => RaporScreen(fundId: widget.fundId))),
+            child: Row(children: [
+              const IconTile(Icons.auto_awesome_rounded, color: Color(0xFFF97316), size: 44),
+              const SizedBox(width: 12),
+              const Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('Rapor kas bulanan', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+                  Text('Nilai, anggota paling rajin, siap dibagikan ke grup', style: TextStyle(fontSize: 12.5)),
+                ]),
+              ),
+              Icon(Icons.chevron_right_rounded, color: p.muted),
+            ]),
+          ),
+        const SizedBox(height: 14),
         chipsWrap([
           for (final (i, l) in [(0, 'Bulan ini'), (1, 'Bulan lalu'), (2, 'Tahun ini'), (3, 'Semua')])
-            ChoiceChip(label: Text(l), selected: _period == i, onSelected: (_) => setState(() => _period = i)),
+            ChoiceChip(
+              label: Text(l),
+              selected: _period == i,
+              showCheckmark: false,
+              selectedColor: p.soft,
+              labelStyle: TextStyle(fontWeight: FontWeight.w700, color: _period == i ? p.primaryText : p.muted),
+              side: BorderSide(color: _period == i ? p.primary : p.line),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+              onSelected: (_) => setState(() => _period = i),
+            ),
         ]),
         const SizedBox(height: 12),
-        Text(label, style: const TextStyle(color: kMuted)),
+        Text(label, style: TextStyle(color: p.muted, fontWeight: FontWeight.w600)),
         const SizedBox(height: 8),
         GridView.count(
           crossAxisCount: 2,
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
-          mainAxisSpacing: 8,
-          crossAxisSpacing: 8,
-          childAspectRatio: 1.9,
+          mainAxisSpacing: 10,
+          crossAxisSpacing: 10,
+          childAspectRatio: 1.85,
           children: [
-            StatBox(label: 'Saldo awal', value: rp(r.opening), icon: Icons.account_balance_wallet_outlined),
-            StatBox(label: 'Saldo akhir', value: rp(r.closing), icon: Icons.savings_outlined, color: color),
-            StatBox(label: 'Pemasukan', value: rp(r.totalIn), icon: Icons.south_west, color: kGood),
-            StatBox(label: 'Pengeluaran', value: rp(r.totalOut), icon: Icons.north_east, color: kBad),
+            StatBox(label: 'Saldo awal', value: rp(r.opening), icon: Icons.account_balance_wallet_rounded),
+            StatBox(label: 'Saldo akhir', value: rp(r.closing), icon: Icons.savings_rounded, color: color),
+            StatBox(label: 'Pemasukan', value: rp(r.totalIn), icon: Icons.south_west_rounded, color: kGood),
+            StatBox(label: 'Pengeluaran', value: rp(r.totalOut), icon: Icons.north_east_rounded, color: kBad),
           ],
         ),
         const SectionTitle('Perkembangan saldo'),
         Panel(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('8 minggu terakhir · saat ini ${rp(series.last)}', style: const TextStyle(color: kMuted, fontSize: 12)),
+            Text('8 minggu terakhir · saat ini ${rp(series.last)}', style: TextStyle(color: p.muted, fontSize: 12)),
             const SizedBox(height: 12),
             LineChart(values: series, color: color),
           ]),
@@ -82,11 +116,15 @@ class _ReportTabState extends State<ReportTab> {
           Panel(
             child: Row(children: [
               SizedBox(
-                width: 56,
-                height: 56,
+                width: 60,
+                height: 60,
                 child: Stack(alignment: Alignment.center, children: [
-                  CircularProgressIndicator(value: r.compliance, strokeWidth: 6, color: color, backgroundColor: Colors.grey.shade200),
-                  Text('${(r.compliance * 100).round()}%', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12)),
+                  SizedBox(
+                    width: 60,
+                    height: 60,
+                    child: CircularProgressIndicator(value: r.compliance, strokeWidth: 7, color: color, backgroundColor: p.line, strokeCap: StrokeCap.round),
+                  ),
+                  Text('${(r.compliance * 100).round()}%', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
                 ]),
               ),
               const SizedBox(width: 16),
@@ -98,15 +136,15 @@ class _ReportTabState extends State<ReportTab> {
         Row(children: [
           Expanded(
             child: OutlinedButton.icon(
-              icon: const Icon(Icons.copy),
-              label: const Text('Salin laporan'),
+              icon: const Icon(Icons.copy_rounded),
+              label: const Text('Salin'),
               onPressed: () => copyText(context, s.reportShareText(widget.fundId, label, r), 'Ringkasan laporan disalin.'),
             ),
           ),
           const SizedBox(width: 12),
           Expanded(
             child: FilledButton.icon(
-              icon: const Icon(Icons.share),
+              icon: const Icon(Icons.share_rounded),
               label: const Text('Bagikan'),
               onPressed: () => openWhatsApp(context, s.reportShareText(widget.fundId, label, r)),
             ),
@@ -117,6 +155,211 @@ class _ReportTabState extends State<ReportTab> {
   }
 }
 
+// ================================================================ Rapor bulanan
+
+class RaporScreen extends StatefulWidget {
+  final String fundId;
+  const RaporScreen({super.key, required this.fundId});
+
+  @override
+  State<RaporScreen> createState() => _RaporScreenState();
+}
+
+class _RaporScreenState extends State<RaporScreen> {
+  int _offset = 0;
+
+  String _grade(ReportData r) {
+    if (r.billsDue == 0) return '-';
+    final pct = r.compliance * 100;
+    if (pct >= 90) return 'A';
+    if (pct >= 75) return 'B';
+    if (pct >= 60) return 'C';
+    return 'D';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<AppState>();
+    final p = context.pal;
+    final fund = s.fundById(widget.fundId)!;
+    final color = Color(fund.color);
+    final (from, to, label) = _monthRange(_offset);
+    final d = s.rapor(widget.fundId, from, to, label);
+    final r = d.report;
+    const medal = [Color(0xFFF5B301), Color(0xFF9CA3AF), Color(0xFFCD7F32)];
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Rapor kas', style: TextStyle(fontWeight: FontWeight.w800))),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(20, 4, 20, 28),
+        children: [
+          chipsWrap([
+            for (final (i, l) in [(0, 'Bulan ini'), (1, 'Bulan lalu'), (2, '2 bulan lalu')])
+              ChoiceChip(
+                label: Text(l),
+                selected: _offset == i,
+                showCheckmark: false,
+                selectedColor: p.soft,
+                labelStyle: TextStyle(fontWeight: FontWeight.w700, color: _offset == i ? p.primaryText : p.muted),
+                side: BorderSide(color: _offset == i ? p.primary : p.line),
+                onSelected: (_) => setState(() => _offset = i),
+              ),
+          ]),
+          const SizedBox(height: 14),
+          Container(
+            decoration: BoxDecoration(
+              color: p.surface,
+              borderRadius: BorderRadius.circular(28),
+              border: Border.all(color: p.line),
+              boxShadow: [BoxShadow(color: fade(color, 0.18), blurRadius: 30, offset: const Offset(0, 16), spreadRadius: -12)],
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              HeroCard(
+                color: color,
+                padding: const EdgeInsets.fromLTRB(20, 20, 20, 22),
+                child: Row(children: [
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text('RAPOR KAS', style: TextStyle(color: Colors.white.withAlpha(220), fontSize: 12, fontWeight: FontWeight.w800, letterSpacing: 2)),
+                      const SizedBox(height: 4),
+                      Text(fund.name, style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800)),
+                      Text(label, style: TextStyle(color: Colors.white.withAlpha(220), fontSize: 13)),
+                    ]),
+                  ),
+                  Container(
+                    width: 70,
+                    height: 70,
+                    decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
+                    alignment: Alignment.center,
+                    child: Text(_grade(r), style: TextStyle(color: color, fontSize: 34, fontWeight: FontWeight.w800)),
+                  ),
+                ]),
+              ),
+              Padding(
+                padding: const EdgeInsets.all(18),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(d.headline, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+                  const SizedBox(height: 14),
+                  GridView.count(
+                    crossAxisCount: 2,
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    mainAxisSpacing: 8,
+                    crossAxisSpacing: 8,
+                    childAspectRatio: 2.1,
+                    children: [
+                      _MiniStat(label: 'Saldo akhir', value: rp(r.closing), color: color),
+                      _MiniStat(label: 'Kepatuhan', value: r.billsDue == 0 ? '-' : '${(r.compliance * 100).round()}%', color: kGood),
+                      _MiniStat(label: 'Masuk', value: rp(r.totalIn), color: kGood),
+                      _MiniStat(label: 'Keluar', value: rp(r.totalOut), color: kBad),
+                    ],
+                  ),
+                  if (d.top.isNotEmpty) ...[
+                    const SizedBox(height: 18),
+                    const Text('Paling rajin', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+                    const SizedBox(height: 8),
+                    for (var i = 0; i < d.top.length; i++)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 5),
+                        child: Row(children: [
+                          Container(
+                            width: 30,
+                            height: 30,
+                            decoration: BoxDecoration(color: medal[i], shape: BoxShape.circle),
+                            alignment: Alignment.center,
+                            child: Text('${i + 1}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                              Text(d.top[i].$1.displayName, style: const TextStyle(fontWeight: FontWeight.w700)),
+                              Text('Level ${d.top[i].$2.level} · ${d.top[i].$2.onTime}x tepat waktu', style: TextStyle(color: p.muted, fontSize: 12)),
+                            ]),
+                          ),
+                          StreakChip(d.top[i].$2.streak),
+                        ]),
+                      ),
+                  ],
+                  if (d.biggestOut != null) ...[
+                    const SizedBox(height: 14),
+                    Row(children: [
+                      const IconTile(Icons.receipt_long_rounded, color: kBad, size: 38),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Text('Pengeluaran terbesar', style: TextStyle(color: p.muted, fontSize: 12)),
+                          Text('${d.biggestOut!.note} · ${rp(d.biggestOut!.amount)}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                        ]),
+                      ),
+                    ]),
+                  ],
+                  const SizedBox(height: 14),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(color: p.tint(d.lateMembers == 0 ? kGood : kWarn), borderRadius: BorderRadius.circular(14)),
+                    child: Row(children: [
+                      Icon(d.lateMembers == 0 ? Icons.celebration_rounded : Icons.alarm_rounded, color: d.lateMembers == 0 ? kGood : kWarn),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          d.lateMembers == 0
+                              ? 'Semua ${d.memberCount} anggota bebas tunggakan!'
+                              : '${d.lateMembers} dari ${d.memberCount} anggota masih menunggak. Semangat lunasi!',
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                    ]),
+                  ),
+                ]),
+              ),
+            ]),
+          ),
+          const SizedBox(height: 20),
+          FilledButton.icon(
+            style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(54), backgroundColor: const Color(0xFF16A34A), foregroundColor: Colors.white),
+            icon: const Icon(Icons.share_rounded),
+            label: const Text('Bagikan rapor ke grup WhatsApp', style: TextStyle(fontWeight: FontWeight.w800)),
+            onPressed: () => openWhatsApp(context, s.raporShareText(widget.fundId, d)),
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(54)),
+            icon: const Icon(Icons.copy_rounded),
+            label: const Text('Salin teks rapor'),
+            onPressed: () => copyText(context, s.raporShareText(widget.fundId, d), 'Rapor disalin.'),
+          ),
+          const SizedBox(height: 10),
+          Text('Tip: screenshot kartu rapor di atas lalu kirim ke grup supaya lebih menarik.',
+              textAlign: TextAlign.center, style: TextStyle(color: p.muted, fontSize: 12)),
+        ],
+      ),
+    );
+  }
+}
+
+class _MiniStat extends StatelessWidget {
+  final String label;
+  final String value;
+  final Color color;
+  const _MiniStat({required this.label, required this.value, required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(color: p.tint(color), borderRadius: BorderRadius.circular(14)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
+        Text(label, style: TextStyle(color: p.muted, fontSize: 11.5, fontWeight: FontWeight.w600)),
+        FittedBox(fit: BoxFit.scaleDown, child: Text(value, style: TextStyle(color: color, fontSize: 16, fontWeight: FontWeight.w800))),
+      ]),
+    );
+  }
+}
+
+// ================================================================ Target
+
 class TargetTab extends StatelessWidget {
   final String fundId;
   const TargetTab({super.key, required this.fundId});
@@ -124,9 +367,10 @@ class TargetTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
+    final p = context.pal;
     final fund = s.fundById(fundId)!;
     final t = s.targetInfo(fundId);
-    if (t == null) return const EmptyState(icon: Icons.flag_outlined, text: 'Target belum diatur.');
+    if (t == null) return const EmptyState(icon: Icons.flag_rounded, text: 'Target belum diatur.');
     final color = Color(fund.color);
 
     String prediction;
@@ -139,68 +383,68 @@ class TargetTab extends StatelessWidget {
       tone = kWarn;
     } else if (t.onTrack) {
       final diff = dateOnly(t.deadline).difference(dateOnly(t.predicted!)).inDays;
-      prediction = 'Dengan laju ${rp(t.weeklyRate)} per minggu, target tercapai sekitar ${fmtDateLong(t.predicted!)}, '
-          '$diff hari sebelum tenggat.';
+      prediction = 'Dengan laju ${rp(t.weeklyRate)} per minggu, target tercapai sekitar ${fmtDateLong(t.predicted!)}, $diff hari sebelum tenggat.';
       tone = kGood;
     } else {
       final diff = dateOnly(t.predicted!).difference(dateOnly(t.deadline)).inDays;
       prediction = 'Dengan laju ${rp(t.weeklyRate)} per minggu, target baru tercapai sekitar ${fmtDateLong(t.predicted!)}, '
-          '$diff hari setelah tenggat. Agar tepat waktu, setiap anggota perlu menambah sekitar '
-          '${rp(t.extraPerMemberPerWeek)} per minggu.';
+          '$diff hari setelah tenggat. Agar tepat waktu, setiap anggota perlu menambah sekitar ${rp(t.extraPerMemberPerWeek)} per minggu.';
       tone = kWarn;
     }
 
     final members = s.membersOf(fundId);
     final contrib = <Membership, int>{
       for (final m in members)
-        m: s.payments.where((p) => p.membershipId == m.id && p.status == PayStatus.approved).fold(0, (a, p) => a + p.amount),
+        m: s.payments.where((x) => x.membershipId == m.id && x.status == PayStatus.approved).fold(0, (a, x) => a + x.amount),
     };
     final maxC = contrib.values.fold(0, (a, b) => a > b ? a : b);
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+      padding: const EdgeInsets.fromLTRB(20, 14, 20, 28),
       children: [
         Panel(
           child: Column(children: [
+            const SizedBox(height: 6),
             SizedBox(
-              width: 150,
-              height: 150,
+              width: 160,
+              height: 160,
               child: Stack(alignment: Alignment.center, children: [
                 SizedBox(
-                  width: 150,
-                  height: 150,
-                  child: CircularProgressIndicator(value: t.progress, strokeWidth: 12, color: color, backgroundColor: Colors.grey.shade200),
+                  width: 160,
+                  height: 160,
+                  child: CircularProgressIndicator(value: t.progress, strokeWidth: 14, color: color, backgroundColor: p.line, strokeCap: StrokeCap.round),
                 ),
                 Column(mainAxisSize: MainAxisSize.min, children: [
-                  Text('${(t.progress * 100).round()}%', style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w800)),
-                  const Text('terkumpul', style: TextStyle(color: kMuted)),
+                  Text('${(t.progress * 100).round()}%', style: const TextStyle(fontSize: 34, fontWeight: FontWeight.w800)),
+                  Text('terkumpul', style: TextStyle(color: p.muted)),
                 ]),
               ]),
             ),
             const SizedBox(height: 16),
-            Text('${rp(t.collected)} dari ${rp(t.target)}', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
-            Text('Tenggat ${fmtDateLong(t.deadline)} · ${t.daysLeft} hari lagi', style: const TextStyle(color: kMuted)),
+            Text('${rp(t.collected)} dari ${rp(t.target)}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+            Text('Tenggat ${fmtDateLong(t.deadline)} · ${t.daysLeft} hari lagi', style: TextStyle(color: p.muted)),
           ]),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 10),
         Row(children: [
           Expanded(child: StatBox(label: 'Kekurangan', value: rp(t.remaining), color: t.remaining > 0 ? kBad : kGood)),
-          const SizedBox(width: 8),
+          const SizedBox(width: 10),
           Expanded(child: StatBox(label: 'Laju / minggu', value: rp(t.weeklyRate))),
         ]),
-        const SizedBox(height: 8),
+        const SizedBox(height: 10),
         Row(children: [
           Expanded(child: StatBox(label: 'Butuh / minggu', value: rp(t.neededPerWeek))),
-          const SizedBox(width: 8),
+          const SizedBox(width: 10),
           Expanded(child: StatBox(label: 'Per anggota / minggu', value: rp(t.neededPerMemberPerWeek))),
         ]),
         const SectionTitle('Prediksi'),
         Panel(
-          color: fade(tone, 0.08),
+          color: p.tint(tone),
+          border: false,
           child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Icon(t.onTrack ? Icons.trending_up : Icons.warning_amber_rounded, color: tone),
+            Icon(t.onTrack ? Icons.trending_up_rounded : Icons.warning_amber_rounded, color: tone),
             const SizedBox(width: 12),
-            Expanded(child: Text(prediction)),
+            Expanded(child: Text(prediction, style: const TextStyle(height: 1.4))),
           ]),
         ),
         const SectionTitle('Setoran per anggota'),
@@ -210,20 +454,10 @@ class TargetTab extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 6),
                 child: Row(children: [
-                  SizedBox(width: 110, child: Text(e.key.displayName, maxLines: 1, overflow: TextOverflow.ellipsis)),
-                  Expanded(
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(6),
-                      child: LinearProgressIndicator(
-                        value: maxC == 0 ? 0 : e.value / maxC,
-                        minHeight: 10,
-                        color: color,
-                        backgroundColor: Colors.grey.shade200,
-                      ),
-                    ),
-                  ),
+                  SizedBox(width: 110, child: Text(e.key.displayName, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600))),
+                  Expanded(child: ProgressBar(value: maxC == 0 ? 0 : e.value / maxC, color: color, height: 10)),
                   const SizedBox(width: 8),
-                  SizedBox(width: 96, child: Text(rp(e.value), textAlign: TextAlign.right, style: const TextStyle(fontSize: 12))),
+                  SizedBox(width: 96, child: Text(rp(e.value), textAlign: TextAlign.right, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700))),
                 ]),
               ),
           ]),

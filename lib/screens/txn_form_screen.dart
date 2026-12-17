@@ -49,11 +49,11 @@ class _TxnFormScreenState extends State<TxnFormScreen> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
         children: [
-          Text('${fund.name} · saldo ${rp(balance)}', style: const TextStyle(color: kMuted)),
+          Text('${fund.name} · saldo ${rp(balance)}', style: TextStyle(color: context.pal.muted)),
           const SizedBox(height: 16),
           if (kind == TxnFormKind.reimburse)
             Panel(
-              color: fade(kPrimary, 0.06),
+              color: context.pal.soft,
               child: const Text('Pakai ini jika kamu memakai uang pribadi untuk keperluan kas. '
                   'Setelah penyetuju menyetujui, bendahara mengganti uangmu dan transaksinya tercatat.'),
             ),
@@ -80,10 +80,7 @@ class _TxnFormScreenState extends State<TxnFormScreen> {
           TextField(
             controller: _note,
             maxLines: 2,
-            decoration: InputDecoration(
-              labelText: kind == TxnFormKind.income ? 'Keterangan (opsional)' : 'Keterangan / untuk apa',
-              border: const OutlineInputBorder(),
-            ),
+            decoration: fieldDeco(context, kind == TxnFormKind.income ? 'Keterangan (opsional)' : 'Keterangan / untuk apa'),
           ),
           if (kind != TxnFormKind.reimburse) ...[
             const SizedBox(height: 12),

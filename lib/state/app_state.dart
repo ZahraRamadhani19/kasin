@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/templates.dart';
 import '../models/models.dart';
+import '../services/google_auth.dart';
 import '../utils/format.dart';
 
 class OpResult {
@@ -102,8 +103,84 @@ class ReportData {
   double get compliance => billsDue == 0 ? 1 : billsPaid / billsDue;
 }
 
+class MemberStats {
+  final int streak;
+  final int best;
+  final int onTime;
+  final int late;
+  final int paidCount;
+  final int prepaid;
+  final int maxBatch;
+  final int overdue;
+
+  const MemberStats({
+    this.streak = 0,
+    this.best = 0,
+    this.onTime = 0,
+    this.late = 0,
+    this.paidCount = 0,
+    this.prepaid = 0,
+    this.maxBatch = 0,
+    this.overdue = 0,
+  });
+
+  static const levels = <(int, String)>[(0, 'Pemula'), (3, 'Rajin'), (6, 'Teladan'), (12, 'Bintang Kas'), (24, 'Legenda Kas')];
+
+  int get _levelIndex {
+    var idx = 0;
+    for (var i = 0; i < levels.length; i++) {
+      if (onTime >= levels[i].$1) idx = i;
+    }
+    return idx;
+  }
+
+  String get level => levels[_levelIndex].$2;
+  int get levelNumber => _levelIndex + 1;
+  String? get nextLevel => _levelIndex + 1 < levels.length ? levels[_levelIndex + 1].$2 : null;
+  int get toNextLevel => _levelIndex + 1 < levels.length ? levels[_levelIndex + 1].$1 - onTime : 0;
+
+  double get levelProgress {
+    final i = _levelIndex;
+    if (i + 1 >= levels.length) return 1;
+    final lo = levels[i].$1, hi = levels[i + 1].$1;
+    return ((onTime - lo) / (hi - lo)).clamp(0, 1).toDouble();
+  }
+
+  MemberStats merge(MemberStats o) => MemberStats(
+        streak: max(streak, o.streak),
+        best: max(best, o.best),
+        onTime: onTime + o.onTime,
+        late: late + o.late,
+        paidCount: paidCount + o.paidCount,
+        prepaid: prepaid + o.prepaid,
+        maxBatch: max(maxBatch, o.maxBatch),
+        overdue: overdue + o.overdue,
+      );
+}
+
+class RaporData {
+  final String label;
+  final ReportData report;
+  final List<(Membership, MemberStats)> top;
+  final int lateMembers;
+  final int memberCount;
+  final Txn? biggestOut;
+  final String headline;
+
+  const RaporData({
+    required this.label,
+    required this.report,
+    required this.top,
+    required this.lateMembers,
+    required this.memberCount,
+    required this.biggestOut,
+    required this.headline,
+  });
+}
+
 class AppState extends ChangeNotifier {
-  static const _dbKey = 'kasin_db_v1';
+  static const _dbKey = 'kasin_db_v2';
+  static const _darkKey = 'kasin_dark';
   static const _sessionKey = 'kasin_session';
   static const systemUser = 'system';
 
@@ -122,6 +199,7 @@ class AppState extends ChangeNotifier {
   List<AuditLog> logs = [];
   List<AppNotif> notifs = [];
   String? currentUserId;
+  bool darkMode = false;
 
   // ============================================================ lifecycle
 
@@ -139,6 +217,7 @@ class AppState extends ChangeNotifier {
       }
     }
     currentUserId = _prefs!.getString(_sessionKey);
+    darkMode = _prefs!.getBool(_darkKey) ?? false;
     if (currentUserId != null && userById(currentUserId!) == null) currentUserId = null;
     _refresh();
     await _save();
@@ -216,6 +295,12 @@ class AppState extends ChangeNotifier {
       }
     }
     _autoReminders();
+  }
+
+  void setDarkMode(bool value) {
+    darkMode = value;
+    _prefs?.setBool(_darkKey, value);
+    notifyListeners();
   }
 
   Future<void> resetDemo() async {
@@ -492,7 +577,27 @@ class AppState extends ChangeNotifier {
     return login(u.email, password);
   }
 
+  /// Masuk dengan akun Google. Kalau email belum terdaftar, akun KASIN baru
+  /// dibuat otomatis (tanpa kata sandi yang bisa ditebak).
+  OpResult loginWithGoogle({required String email, required String name}) {
+    final mail = email.trim();
+    if (mail.isEmpty) return const OpResult.fail('Akun Google tidak memberikan email.');
+    var u = users.where((u) => u.email.toLowerCase() == mail.toLowerCase()).firstOrNull;
+    if (u == null) {
+      const chars = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+      final secret = List.generate(32, (_) => chars[_rng.nextInt(chars.length)]).join();
+      u = AppUser(id: newId(), name: name.trim().isEmpty ? mail.split('@').first : name.trim(), email: mail, phone: '', password: secret);
+      users.add(u);
+      _notify([u.id], null, 'Selamat datang di KASIN', 'Akunmu dibuat dari Google. Buat kas pertamamu atau gabung dengan kode undangan.');
+    }
+    currentUserId = u.id;
+    _prefs?.setString(_sessionKey, u.id);
+    _commit();
+    return OpResult.done('Selamat datang, ${u.name}!');
+  }
+
   void logout() {
+    GoogleAuth.instance.signOut();
     currentUserId = null;
     _prefs?.remove(_sessionKey);
     notifyListeners();
@@ -536,6 +641,8 @@ class AppState extends ChangeNotifier {
     int? targetAmount,
     DateTime? targetDate,
     String paymentInfo = '',
+    String typeLabel = '',
+    int iconIndex = -1,
     required List<String> categories,
     String? planName,
     int planAmount = 0,
@@ -559,6 +666,8 @@ class AppState extends ChangeNotifier {
       targetAmount: targetAmount,
       targetDate: targetDate,
       paymentInfo: paymentInfo.trim(),
+      typeLabel: typeLabel.trim(),
+      iconIndex: iconIndex,
       categories: List.of(categories),
       createdAt: now,
     );
@@ -592,6 +701,8 @@ class AppState extends ChangeNotifier {
     int? targetAmount,
     DateTime? targetDate,
     String paymentInfo = '',
+    String typeLabel = '',
+    int iconIndex = -1,
     required List<String> categories,
     String? planName,
     int planAmount = 0,
@@ -612,6 +723,8 @@ class AppState extends ChangeNotifier {
       targetAmount: targetAmount,
       targetDate: targetDate,
       paymentInfo: paymentInfo,
+      typeLabel: typeLabel,
+      iconIndex: iconIndex,
       categories: categories,
       planName: planName,
       planAmount: planAmount,
@@ -634,6 +747,18 @@ class AppState extends ChangeNotifier {
     _log(fundId, currentUserId!, 'Mengarsipkan kas', 'Saldo akhir ${rp(balance(fundId))}');
     _commit();
     return const OpResult.done('Kas diarsipkan.');
+  }
+
+  /// Membuat kode undangan baru. Kode lama langsung tidak berlaku lagi.
+  OpResult regenerateInviteCode(String fundId) {
+    final f = fundById(fundId);
+    if (f == null) return const OpResult.fail('Kas tidak ditemukan.');
+    if (!canManage(fundId)) return const OpResult.fail('Hanya pengelola kas yang bisa membuat kode baru.');
+    final old = f.inviteCode;
+    f.inviteCode = _inviteCode();
+    _log(fundId, currentUserId!, 'Membuat kode undangan baru', '$old → ${f.inviteCode}');
+    _commit();
+    return OpResult.done('Kode baru: ${f.inviteCode}');
   }
 
   OpResult joinByCode(String code) {
@@ -732,6 +857,7 @@ class AppState extends ChangeNotifier {
       if (b == null) continue;
       b.status = BillStatus.paid;
       b.paymentId = p.id;
+      b.paidAt = p.createdAt;
       labels.add(b.period);
     }
     final name = memberName(p.membershipId);
@@ -755,13 +881,18 @@ class AppState extends ChangeNotifier {
     required String fundId,
     required List<String> billIds,
     int extraAmount = 0,
+    int advance = 0,
     required PayMethod method,
     String? proofPath,
     String note = '',
   }) {
     final m = myMembership(fundId);
     if (m == null) return const OpResult.fail('Kamu bukan anggota kas ini.');
+    if (method != PayMethod.tunai && (proofPath == null || proofPath.isEmpty)) {
+      return const OpResult.fail('Unggah bukti transfer atau QRIS terlebih dahulu.');
+    }
     final selected = billIds.map(billById).whereType<Bill>().where((b) => b.membershipId == m.id && isOpen(b)).toList();
+    if (advance > 0) selected.addAll(_createAdvanceBills(m, advance));
     final amount = selected.fold(0, (s, b) => s + b.amount) + extraAmount;
     if (amount <= 0) return const OpResult.fail('Pilih tagihan atau isi nominal setoran.');
     if (method != PayMethod.tunai && (proofPath == null || proofPath.isEmpty)) {
@@ -1269,6 +1400,246 @@ class AppState extends ChangeNotifier {
     }
     if (r.billsDue > 0) buf.writeln('\nKepatuhan iuran: ${(r.compliance * 100).round()}%');
     buf.write('\nDetail transaksi dan bukti bisa dilihat di aplikasi KASIN.');
+    return buf.toString();
+  }
+
+  // ============================================================ bayar di muka
+
+  BillingPlan? recurringPlan(String fundId) =>
+      plansOf(fundId, activeOnly: true).where((p) => p.freq != Freq.once).firstOrNull;
+
+  int _nextIndex(BillingPlan plan, Membership m) {
+    final mine = bills.where((b) => b.planId == plan.id && b.membershipId == m.id);
+    if (mine.isNotEmpty) return mine.map((b) => b.periodIndex).reduce(max) + 1;
+    final today = dateOnly(DateTime.now());
+    var i = 0;
+    while (i < 520 && _dueFor(plan, i).isBefore(today)) {
+      i++;
+    }
+    return i;
+  }
+
+  /// Periode berikutnya yang belum punya tagihan, untuk dibayar di muka.
+  List<Period> advancePreview(String membershipId, int count) {
+    final m = membershipById(membershipId);
+    if (m == null || count <= 0) return const [];
+    final plan = recurringPlan(m.fundId);
+    if (plan == null) return const [];
+    final next = _nextIndex(plan, m);
+    final list = <Period>[];
+    for (var i = 0; i < count; i++) {
+      final due = _dueFor(plan, next + i);
+      if (plan.end != null && due.isAfter(plan.end!)) break;
+      list.add(Period(next + i, _periodLabel(plan, next + i, due), due));
+    }
+    return list;
+  }
+
+  List<Bill> _createAdvanceBills(Membership m, int count) {
+    final plan = recurringPlan(m.fundId);
+    if (plan == null) return [];
+    final created = <Bill>[];
+    for (final p in advancePreview(m.id, count)) {
+      final b = Bill(
+        id: newId(),
+        planId: plan.id,
+        fundId: m.fundId,
+        membershipId: m.id,
+        periodIndex: p.index,
+        period: p.label,
+        amount: plan.amount,
+        due: p.due,
+        remindedDue: true,
+      );
+      bills.add(b);
+      created.add(b);
+    }
+    return created;
+  }
+
+  // ============================================================ streak & level
+
+  DateTime? _submittedAt(Bill b) {
+    if (b.paidAt != null) return b.paidAt;
+    if (b.status == BillStatus.pending && b.paymentId != null) return paymentById(b.paymentId!)?.createdAt;
+    return null;
+  }
+
+  MemberStats statsOf(String membershipId) {
+    final m = membershipById(membershipId);
+    if (m == null) return const MemberStats();
+    final grace = fundById(m.fundId)?.graceDays ?? 0;
+    var best = 0, run = 0, onTime = 0, late = 0, paid = 0, prepaid = 0, overdue = 0;
+    for (final b in billsOfMember(membershipId)) {
+      final st = statusOf(b);
+      if (st == BillStatus.waived) continue;
+      final at = _submittedAt(b);
+      final limit = dateOnly(b.due).add(Duration(days: grace));
+      if (at != null) {
+        paid++;
+        if (!dateOnly(at).isAfter(limit)) {
+          onTime++;
+          run++;
+          if (run > best) best = run;
+        } else {
+          late++;
+          run = 0;
+        }
+        if (dateOnly(at).isBefore(dateOnly(b.due).subtract(const Duration(days: 3)))) prepaid++;
+      } else if (st == BillStatus.overdue) {
+        overdue++;
+        late++;
+        run = 0;
+      }
+    }
+    final maxBatch = payments
+        .where((p) => p.membershipId == membershipId && p.status != PayStatus.rejected)
+        .fold(0, (a, p) => max(a, p.billIds.length));
+    return MemberStats(
+      streak: run,
+      best: best,
+      onTime: onTime,
+      late: late,
+      paidCount: paid,
+      prepaid: prepaid,
+      maxBatch: maxBatch,
+      overdue: overdue,
+    );
+  }
+
+  /// Gabungan statistik akun yang sedang masuk di semua kas.
+  MemberStats myStats() {
+    var total = const MemberStats();
+    for (final f in myFunds) {
+      if (f.mode == FundMode.bebas) continue;
+      total = total.merge(statsOf(myMembership(f.id)!.id));
+    }
+    return total;
+  }
+
+  List<(Membership, MemberStats)> leaderboard(String fundId) {
+    final list = [for (final m in membersOf(fundId)) (m, statsOf(m.id))];
+    list.sort((a, b) {
+      final s = b.$2.streak.compareTo(a.$2.streak);
+      if (s != 0) return s;
+      final o = b.$2.onTime.compareTo(a.$2.onTime);
+      return o != 0 ? o : a.$1.displayName.compareTo(b.$1.displayName);
+    });
+    return list;
+  }
+
+  // ============================================================ pengingat seru
+
+  String? phoneOf(String membershipId) {
+    final m = membershipById(membershipId);
+    if (m == null) return null;
+    final raw = m.phone.isNotEmpty ? m.phone : (m.userId == null ? '' : (userById(m.userId!)?.phone ?? ''));
+    var d = raw.replaceAll(RegExp(r'[^0-9]'), '');
+    if (d.isEmpty) return null;
+    if (d.startsWith('0')) d = '62${d.substring(1)}';
+    return d;
+  }
+
+  OpResult setMemberPhone(String membershipId, String phone) {
+    final m = membershipById(membershipId)!;
+    if (!canManage(m.fundId)) return const OpResult.fail('Hanya pengelola kas yang bisa mengubah nomor anggota.');
+    m.phone = phone.trim();
+    _log(m.fundId, currentUserId!, 'Mengubah nomor WhatsApp anggota', m.displayName);
+    _commit();
+    return const OpResult.done('Nomor WhatsApp disimpan.');
+  }
+
+  /// Pesan pengingat personal. `tone`: 'lucu', 'santai', atau 'formal'.
+  String funReminder(String membershipId, String tone) {
+    final m = membershipById(membershipId)!;
+    final f = fundById(m.fundId)!;
+    final soon = dateOnly(DateTime.now()).add(const Duration(days: 1));
+    final open = openBillsOfMember(m.id).where((b) => !dateOnly(b.due).isAfter(soon)).toList();
+    final first = m.displayName.split(' ').first;
+    if (open.isEmpty) return 'Halo $first! Kas ${f.name} kamu sudah lunas semua. Makasih udah tertib bayar! 🙌';
+    final periods = open.map((b) => b.period).join(', ');
+    final total = rp(open.fold(0, (a, b) => a + b.amount));
+    final st = statsOf(m.id);
+    final String body;
+    if (tone == 'formal') {
+      body = 'Yth. ${m.displayName}, kami mengingatkan iuran ${f.name} untuk $periods sebesar $total belum tercatat. '
+          'Mohon melakukan pembayaran melalui aplikasi KASIN. Terima kasih.';
+    } else if (tone == 'santai') {
+      body = 'Hai $first! Kas ${f.name} untuk $periods ($total) belum masuk nih. Kalau sempat, bayar lewat KASIN ya. Makasih banyak!';
+    } else {
+      final options = [
+        'Halo $first! Dompet kas ${f.name} lagi kangen kamu nih 🥺 Ada $periods ($total) yang belum dibayar. Lebih murah dari segelas boba kok 🧋',
+        'Breaking news 📢 $first terdeteksi belum bayar kas ${f.name} ($total). Segera klarifikasi dengan transfer ya 😆',
+        'Psst $first... ada $periods ($total) di kas ${f.name} yang nungguin kamu. Bayar sekarang biar streak kamu nyala terus 🔥',
+      ];
+      body = options[(m.displayName.length + open.length) % options.length];
+    }
+    final buf = StringBuffer(body);
+    if (tone != 'formal' && st.best >= 3) buf.write('\n\nRekor kamu ${st.best}x tepat waktu berturut-turut, sayang kalau putus!');
+    if (f.paymentInfo.isNotEmpty) buf.write('\n\nBayar ke: ${f.paymentInfo}');
+    buf.write('\nKode kas: ${f.inviteCode}');
+    return buf.toString();
+  }
+
+  void logReminder(String membershipId) {
+    final m = membershipById(membershipId)!;
+    _log(m.fundId, currentUserId!, 'Mengirim pengingat WhatsApp', m.displayName);
+    _commit();
+  }
+
+  // ============================================================ rapor
+
+  RaporData rapor(String fundId, DateTime from, DateTime to, String label) {
+    final r = report(fundId, from, to);
+    final board = leaderboard(fundId).where((e) => e.$2.paidCount > 0).take(3).toList();
+    final members = membersOf(fundId);
+    final lateMembers = members.where((m) => statsOf(m.id).overdue > 0).length;
+    Txn? biggest;
+    for (final t in r.txns) {
+      if (t.dir != TxnDir.keluar || t.correctionOf != null || t.corrected) continue;
+      if (biggest == null || t.amount > biggest.amount) biggest = t;
+    }
+    final pct = (r.compliance * 100).round();
+    final String headline;
+    if (r.billsDue == 0) {
+      headline = 'Kas tercatat rapi bulan ini.';
+    } else if (pct >= 90) {
+      headline = 'Kas super sehat! Kalian keren banget.';
+    } else if (pct >= 70) {
+      headline = 'Kas sehat, tinggal sedikit lagi sempurna.';
+    } else if (pct >= 50) {
+      headline = 'Lumayan, yuk kejar yang masih ketinggalan.';
+    } else {
+      headline = 'Kas butuh perhatian. Yuk lunasi bareng-bareng!';
+    }
+    return RaporData(
+      label: label,
+      report: r,
+      top: board,
+      lateMembers: lateMembers,
+      memberCount: members.length,
+      biggestOut: biggest,
+      headline: headline,
+    );
+  }
+
+  String raporShareText(String fundId, RaporData d) {
+    final f = fundById(fundId)!;
+    final r = d.report;
+    final buf = StringBuffer('📊 *Rapor Kas ${f.name}*\n${d.label}\n\n${d.headline}\n\n')
+      ..writeln('💰 Saldo akhir: ${rp(r.closing)}')
+      ..writeln('⬆️ Masuk: ${rp(r.totalIn)}')
+      ..writeln('⬇️ Keluar: ${rp(r.totalOut)}');
+    if (r.billsDue > 0) buf.writeln('✅ Kepatuhan iuran: ${(r.compliance * 100).round()}%');
+    if (d.biggestOut != null) buf.writeln('🧾 Pengeluaran terbesar: ${d.biggestOut!.note} (${rp(d.biggestOut!.amount)})');
+    if (d.top.isNotEmpty) {
+      buf.writeln('\n🏆 Paling rajin:');
+      for (var i = 0; i < d.top.length; i++) {
+        buf.writeln('${i + 1}. ${d.top[i].$1.displayName} · streak ${d.top[i].$2.streak}');
+      }
+    }
+    if (d.lateMembers > 0) buf.writeln('\n⏰ Masih ada ${d.lateMembers} anggota yang menunggak. Semangat lunasi ya!');
+    buf.write('\nDetail transaksi dan bukti ada di aplikasi KASIN.');
     return buf.toString();
   }
 

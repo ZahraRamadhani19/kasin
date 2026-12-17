@@ -6,7 +6,11 @@ import '../models/models.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import '../utils/format.dart';
+import '../utils/responsive.dart';
 import '../widgets/common.dart';
+import '../widgets/decor.dart';
+import '../widgets/money_art.dart';
+import '../widgets/motion.dart';
 import 'activity_screen.dart';
 import 'approvals_screen.dart';
 import 'compliance_screen.dart';
@@ -23,9 +27,10 @@ class FundDetailScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
+    final p = context.pal;
     final fund = s.fundById(fundId);
     if (fund == null || fund.archived || s.myMembership(fundId) == null) {
-      return Scaffold(appBar: AppBar(), body: const EmptyState(icon: Icons.lock_outline, text: 'Kas ini tidak tersedia untukmu.'));
+      return Scaffold(appBar: AppBar(), body: const EmptyState(icon: Icons.lock_outline_rounded, text: 'Kas ini tidak tersedia untukmu.'));
     }
     final isTarget = fund.mode == FundMode.target;
     final tabs = <String>['Transaksi', 'Anggota', 'Laporan', if (isTarget) 'Target', 'Log audit'];
@@ -34,29 +39,43 @@ class FundDetailScreen extends StatelessWidget {
       length: tabs.length,
       child: Scaffold(
         appBar: AppBar(
-          title: Text(fund.name),
-          backgroundColor: kBackground,
+          backgroundColor: p.bg,
+          surfaceTintColor: Colors.transparent,
+          title: Text(fund.name, style: const TextStyle(fontWeight: FontWeight.w800)),
           actions: [
             if (!s.isPersonal(fundId) || s.canManage(fundId))
-              IconButton(tooltip: 'Undang anggota', icon: const Icon(Icons.person_add_alt_1_outlined), onPressed: () => showInvite(context, fund)),
+              IconButton(tooltip: 'Undang anggota', icon: const Icon(Icons.person_add_alt_1_rounded), onPressed: () => showInvite(context, fund)),
             if (s.isOwner(fundId))
               IconButton(
                 tooltip: 'Pengaturan kas',
-                icon: const Icon(Icons.settings_outlined),
-                onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => FundSettingsScreen(fundId: fundId))),
+                icon: const Icon(Icons.tune_rounded),
+                onPressed: () => Navigator.push(context, pageRoute((_) => FundSettingsScreen(fundId: fundId))),
               ),
           ],
         ),
-        body: NestedScrollView(
+        body: Backdrop(
+          child: NestedScrollView(
           headerSliverBuilder: (ctx, _) => [
             SliverToBoxAdapter(child: _Header(fund: fund)),
             SliverPersistentHeader(
               pinned: true,
-              delegate: _TabBarDelegate(TabBar(
-                isScrollable: true,
-                tabAlignment: TabAlignment.start,
-                tabs: [for (final t in tabs) Tab(text: t)],
-              )),
+              delegate: _TabBarDelegate(
+                TabBar(
+                  isScrollable: true,
+                  tabAlignment: TabAlignment.start,
+                  dividerColor: Colors.transparent,
+                  indicatorSize: TabBarIndicatorSize.tab,
+                  indicator: BoxDecoration(color: p.primary, borderRadius: BorderRadius.circular(12)),
+                  labelColor: p.onPrimary,
+                  unselectedLabelColor: p.muted,
+                  labelStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5),
+                  unselectedLabelStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5),
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                  labelPadding: const EdgeInsets.symmetric(horizontal: 16),
+                  tabs: [for (final t in tabs) Tab(text: t, height: 38)],
+                ),
+                fade(p.bg, 0.92),
+              ),
             ),
           ],
           body: TabBarView(children: [
@@ -66,6 +85,7 @@ class FundDetailScreen extends StatelessWidget {
             if (isTarget) TargetTab(fundId: fundId),
             AuditList(fundId: fundId),
           ]),
+          ),
         ),
       ),
     );
@@ -73,54 +93,151 @@ class FundDetailScreen extends StatelessWidget {
 }
 
 void showInvite(BuildContext context, Fund fund) {
-  final text = 'Yuk gabung ke kas "${fund.name}" di aplikasi KASIN. Masukkan kode: ${fund.inviteCode}';
   showModalBottomSheet(
     context: context,
     showDragHandle: true,
-    builder: (ctx) => SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          const Text('Kode undangan', style: TextStyle(color: kMuted)),
-          const SizedBox(height: 8),
-          SelectableText(fund.inviteCode, style: const TextStyle(fontSize: 40, fontWeight: FontWeight.w800, letterSpacing: 8)),
-          const SizedBox(height: 8),
-          const Text('Bagikan kode ini. Anggota memasukkannya di menu Kas > Gabung dengan kode.', textAlign: TextAlign.center, style: TextStyle(color: kMuted)),
-          const SizedBox(height: 20),
+    isScrollControlled: true,
+    backgroundColor: context.pal.surface,
+    builder: (ctx) => SafeArea(child: SingleChildScrollView(child: InviteCard(fundId: fund.id, inSheet: true))),
+  );
+}
+
+/// Kartu undangan: kode besar, salin, bagikan WhatsApp, dan buat kode baru.
+class InviteCard extends StatelessWidget {
+  final String fundId;
+  final bool inSheet;
+  const InviteCard({super.key, required this.fundId, this.inSheet = false});
+
+  Future<void> _regenerate(BuildContext context, AppState s, Fund fund) async {
+    final ok = await confirm(
+      context,
+      title: 'Buat kode baru?',
+      message: 'Kode lama ${fund.inviteCode} langsung tidak bisa dipakai lagi. Anggota yang sudah bergabung tetap aman.',
+      ok: 'Buat kode baru',
+    );
+    if (!ok || !context.mounted) return;
+    showResult(context, s.regenerateInviteCode(fundId));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<AppState>();
+        final fund = s.fundById(fundId)!;
+    final color = Color(fund.color);
+    final manage = s.canManage(fundId);
+    final text = 'Yuk gabung ke kas "${fund.name}" di aplikasi KASIN! 💸\nBuka KASIN → Gabung → masukkan kode: ${fund.inviteCode}';
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(inSheet ? 20 : 0, 0, inSheet ? 20 : 0, inSheet ? 20 : 12),
+      child: HeroCard(
+        color: color,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
-            Expanded(
-              child: OutlinedButton.icon(
-                onPressed: () => copyText(ctx, fund.inviteCode, 'Kode disalin.'),
-                icon: const Icon(Icons.copy),
-                label: const Text('Salin'),
-              ),
+            Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(color: Colors.white.withAlpha(60), borderRadius: BorderRadius.circular(13)),
+              child: const Icon(Icons.group_add_rounded, color: Colors.white, size: 22),
             ),
             const SizedBox(width: 12),
+            const Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('Ajak anggota baru', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 16)),
+                Text('Bagikan kode ini, teman tinggal ketik di menu Gabung.',
+                    style: TextStyle(color: Colors.white, fontSize: 12.5, height: 1.3)),
+              ]),
+            ),
+          ]),
+          const SizedBox(height: 16),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
+            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18)),
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 500),
+              transitionBuilder: (c, a) => ScaleTransition(
+                scale: CurvedAnimation(parent: a, curve: Curves.easeOutBack),
+                child: FadeTransition(opacity: a, child: c),
+              ),
+              child: FittedBox(
+                key: ValueKey(fund.inviteCode),
+                fit: BoxFit.scaleDown,
+                child: SelectableText(fund.inviteCode,
+                    style: TextStyle(fontSize: 36, fontWeight: FontWeight.w900, letterSpacing: 10, color: color)),
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Row(children: [
             Expanded(
-              child: FilledButton.icon(
-                onPressed: () => openWhatsApp(ctx, text),
-                icon: const Icon(Icons.share),
-                label: const Text('WhatsApp'),
+              child: PressScale(
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: Colors.white.withAlpha(56),
+                    foregroundColor: Colors.white,
+                    minimumSize: const Size.fromHeight(46),
+                  ),
+                  onPressed: () => copyText(context, fund.inviteCode, 'Kode disalin.'),
+                  icon: const Icon(Icons.copy_rounded, size: 18),
+                  label: const FittedBox(child: Text('Salin', style: TextStyle(fontWeight: FontWeight.w800))),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: PressScale(
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFF16A34A),
+                    foregroundColor: Colors.white,
+                    minimumSize: const Size.fromHeight(46),
+                  ),
+                  onPressed: () => openWhatsApp(context, text),
+                  icon: const Icon(Icons.share_rounded, size: 18),
+                  label: const FittedBox(child: Text('WhatsApp', style: TextStyle(fontWeight: FontWeight.w800))),
+                ),
               ),
             ),
           ]),
+          if (manage) ...[
+            const SizedBox(height: 6),
+            Wrap(spacing: 4, children: [
+              TextButton.icon(
+                style: TextButton.styleFrom(foregroundColor: Colors.white),
+                onPressed: () => _regenerate(context, s, fund),
+                icon: const Icon(Icons.autorenew_rounded, size: 18),
+                label: const Text('Buat kode baru', style: TextStyle(fontWeight: FontWeight.w700)),
+              ),
+              TextButton.icon(
+                style: TextButton.styleFrom(foregroundColor: Colors.white),
+                onPressed: () async {
+                  final name = await askText(context, title: 'Nama anggota', hint: 'Contoh: Budi Santoso', ok: 'Tambah');
+                  if (name == null || !context.mounted) return;
+                  showResult(context, s.addGuest(fundId, name));
+                },
+                icon: const Icon(Icons.person_add_alt_rounded, size: 18),
+                label: const Text('Tambah tanpa akun', style: TextStyle(fontWeight: FontWeight.w700)),
+              ),
+            ]),
+          ],
         ]),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _TabBarDelegate extends SliverPersistentHeaderDelegate {
   final TabBar bar;
-  _TabBarDelegate(this.bar);
+  final Color color;
+  _TabBarDelegate(this.bar, this.color);
 
   @override
-  double get minExtent => bar.preferredSize.height;
+  double get minExtent => 52;
   @override
-  double get maxExtent => bar.preferredSize.height;
+  double get maxExtent => 52;
 
   @override
-  Widget build(BuildContext context, double shrinkOffset, bool overlapsContent) => Container(color: kBackground, child: bar);
+  Widget build(BuildContext context, double shrinkOffset, bool overlapsContent) => Container(color: color, child: bar);
 
   @override
   bool shouldRebuild(covariant _TabBarDelegate oldDelegate) => true;
@@ -133,71 +250,120 @@ class _Header extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
+    final p = context.pal;
     final color = Color(fund.color);
-    final tpl = templateOf(fund.template);
+    final tplIcon = fundIcon(fund);
     final role = s.myRole(fund.id)!;
     final manage = s.canManage(fund.id);
+    final approve = s.canApprove(fund.id);
     final personal = s.isPersonal(fund.id);
     final target = s.targetInfo(fund.id);
     final pendingIn = s.pendingIn(fund.id);
-    void go(Widget w) => Navigator.push(context, MaterialPageRoute(builder: (_) => w));
+    final me = s.myMembership(fund.id)!;
+    final myOpen = s.openBillsOfMember(me.id);
+    final plan = s.recurringPlan(fund.id);
+    void go(Widget w) => Navigator.push(context, pageRoute((_) => w));
 
     final actions = <_Action>[
-      if (fund.mode != FundMode.bebas || !personal) _Action(Icons.payments_outlined, fund.mode == FundMode.bebas ? 'Setor' : 'Bayar', () => go(PayScreen(fundId: fund.id))),
-      if (manage) _Action(Icons.south_west, 'Pemasukan', () => go(TxnFormScreen(fundId: fund.id, kind: TxnFormKind.income))),
-      if (manage) _Action(Icons.north_east, 'Pengeluaran', () => go(TxnFormScreen(fundId: fund.id, kind: TxnFormKind.expense))),
-      if (manage && !personal) _Action(Icons.fact_check_outlined, 'Verifikasi', () => go(VerifyScreen(fundId: fund.id)), badge: s.pendingPayments(fund.id).length),
-      if (!personal) _Action(Icons.how_to_vote_outlined, 'Persetujuan', () => go(ApprovalsScreen(fundId: fund.id)), badge: s.decisionCount(fund.id)),
-      if (manage && fund.mode != FundMode.bebas && !personal) _Action(Icons.grid_view_rounded, 'Kepatuhan', () => go(ComplianceScreen(fundId: fund.id))),
-      if (!manage && !personal) _Action(Icons.receipt_long_outlined, 'Reimburse', () => go(TxnFormScreen(fundId: fund.id, kind: TxnFormKind.reimburse))),
+      if (fund.mode != FundMode.bebas)
+        _Action(Icons.bolt_rounded, 'Bayar', p.primary, () => showQuickPay(context, fund.id), badge: myOpen.length),
+      if (fund.mode == FundMode.bebas && !personal) _Action(Icons.savings_rounded, 'Setor', p.primary, () => go(PayScreen(fundId: fund.id))),
+      if (!manage && plan != null) _Action(Icons.fast_forward_rounded, 'Bayar di muka', const Color(0xFF6D28D9), () => go(PayScreen(fundId: fund.id))),
+      if (manage) _Action(Icons.group_add_rounded, 'Undang', const Color(0xFFDB2777), () => showInvite(context, fund)),
+      if (manage) _Action(Icons.south_west_rounded, 'Pemasukan', kGood, () => go(TxnFormScreen(fundId: fund.id, kind: TxnFormKind.income))),
+      if (manage) _Action(Icons.north_east_rounded, 'Pengeluaran', kBad, () => go(TxnFormScreen(fundId: fund.id, kind: TxnFormKind.expense))),
+      if (manage && !personal)
+        _Action(Icons.fact_check_rounded, 'Verifikasi', kWarn, () => go(VerifyScreen(fundId: fund.id)), badge: s.pendingPayments(fund.id).length),
+      if (!personal && (approve || manage))
+        _Action(Icons.how_to_vote_rounded, 'Persetujuan', kInfo, () => go(ApprovalsScreen(fundId: fund.id)), badge: s.decisionCount(fund.id)),
+      if (manage && fund.mode != FundMode.bebas && !personal)
+        _Action(Icons.grid_view_rounded, 'Kepatuhan', const Color(0xFF0284C7), () => go(ComplianceScreen(fundId: fund.id))),
+      if (!manage && !personal) _Action(Icons.receipt_long_rounded, 'Reimburse', const Color(0xFF059669), () => go(TxnFormScreen(fundId: fund.id, kind: TxnFormKind.reimburse))),
+      if (!personal) _Action(Icons.auto_awesome_rounded, 'Rapor', const Color(0xFFF97316), () => go(RaporScreen(fundId: fund.id))),
+      if (!manage && !personal && !approve)
+        _Action(Icons.how_to_vote_rounded, 'Pengajuan', kInfo, () => go(ApprovalsScreen(fundId: fund.id))),
     ];
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+      padding: const EdgeInsets.fromLTRB(20, 4, 20, 6),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.all(20),
-          decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(20)),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+FadeSlideIn(child: HeroCard(
+          color: color,
+          child: Stack(clipBehavior: Clip.none, children: [
+            const Positioned(left: -30, right: -30, top: -30, bottom: -30, child: MoneyRain(opacity: 0.22, count: 9)),
+            Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
-              Icon(tpl.icon, color: Colors.white70, size: 18),
-              const SizedBox(width: 6),
-              Expanded(child: Text('${fund.mode.label} · ${s.membersOf(fund.id).length} anggota', style: const TextStyle(color: Colors.white70, fontSize: 12))),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(20)),
-                child: Text(role.label, style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w600)),
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(color: Colors.white.withAlpha(51), borderRadius: BorderRadius.circular(11)),
+                child: Icon(tplIcon, color: Colors.white, size: 18),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  '${fundTypeLabel(fund)} · ${plan == null ? fund.mode.label : '${rp(plan.amount)}${plan.freq.per}'}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: Colors.white.withAlpha(230), fontSize: 12.5, fontWeight: FontWeight.w600),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(color: Colors.white.withAlpha(56), borderRadius: BorderRadius.circular(20)),
+                child: Text(role.label, style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w700)),
               ),
             ]),
-            const SizedBox(height: 14),
-            const Text('Saldo saat ini', style: TextStyle(color: Colors.white70)),
-            Text(rp(s.balance(fund.id)), style: const TextStyle(color: Colors.white, fontSize: 32, fontWeight: FontWeight.w800)),
-            if (pendingIn > 0)
-              Text('+ ${rp(pendingIn)} menunggu verifikasi', style: const TextStyle(color: Colors.white70, fontSize: 12)),
-            if (target != null) ...[
-              const SizedBox(height: 12),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(6),
-                child: LinearProgressIndicator(value: target.progress, minHeight: 8, color: Colors.white, backgroundColor: Colors.white24),
+            const SizedBox(height: 16),
+            Text('Saldo saat ini', style: TextStyle(color: Colors.white.withAlpha(220), fontSize: 13)),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: AnimatedMoney(s.balance(fund.id), style: const TextStyle(color: Colors.white, fontSize: 38, fontWeight: FontWeight.w900, letterSpacing: -0.8)),
+            ),
+            if (pendingIn > 0) ...[
+              const SizedBox(height: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                decoration: BoxDecoration(color: Colors.white.withAlpha(46), borderRadius: BorderRadius.circular(20)),
+                child: Text('+${rp(pendingIn)} menunggu verifikasi',
+                    style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)),
               ),
+            ],
+            if (target != null) ...[
+              const SizedBox(height: 14),
+              ProgressBar(value: target.progress, color: Colors.white, background: Colors.white.withAlpha(64)),
               const SizedBox(height: 6),
-              Text('Terkumpul ${rp(target.collected)} dari ${rp(target.target)} · ${target.daysLeft} hari lagi',
-                  style: const TextStyle(color: Colors.white, fontSize: 12)),
+              Text('${(target.progress * 100).round()}% dari ${rp(target.target)} · ${target.daysLeft} hari lagi',
+                  style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600)),
             ],
-            if (fund.description.isNotEmpty) ...[
-              const SizedBox(height: 10),
-              Text(fund.description, style: const TextStyle(color: Colors.white70, fontSize: 12)),
-            ],
+            const SizedBox(height: 14),
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              if (manage || !personal)
+                _HeroChip(icon: Icons.qr_code_rounded, label: 'Kode ${fund.inviteCode}', onTap: () => showInvite(context, fund)),
+              _HeroChip(icon: Icons.people_alt_rounded, label: '${s.membersOf(fund.id).length} anggota'),
+              if (myOpen.isNotEmpty) _HeroChip(icon: Icons.receipt_long_rounded, label: '${myOpen.length} tagihanmu', onTap: () => showQuickPay(context, fund.id)),
+            ]),
           ]),
-        ),
+          ]),
+        )),
         const SizedBox(height: 14),
         LayoutBuilder(builder: (context, c) {
-          final w = (c.maxWidth - 3 * 8) / 4;
-          return Wrap(spacing: 8, runSpacing: 8, children: [
-            for (final a in actions) SizedBox(width: w, child: _ActionButton(action: a, color: color)),
+          final shown = actions.take(8).toList();
+          final cols = c.maxWidth < 300 ? 3 : (c.maxWidth >= 600 ? shown.length.clamp(4, 6) : 4);
+          final w = (c.maxWidth - (cols - 1) * 10) / cols;
+          return Wrap(spacing: 10, runSpacing: 10, children: [
+            for (final (i, a) in shown.indexed) SizedBox(width: w, child: FadeSlideIn(index: i + 1, child: _ActionButton(action: a, wide: w >= 170))),
           ]);
         }),
+        if (fund.description.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          Row(children: [
+            Icon(Icons.format_quote_rounded, size: 18, color: color),
+            const SizedBox(width: 6),
+            Expanded(child: Text(fund.description, style: TextStyle(color: p.muted, fontSize: 13, fontStyle: FontStyle.italic))),
+          ]),
+        ],
       ]),
     );
   }
@@ -206,31 +372,78 @@ class _Header extends StatelessWidget {
 class _Action {
   final IconData icon;
   final String label;
+  final Color color;
   final VoidCallback onTap;
   final int badge;
-  _Action(this.icon, this.label, this.onTap, {this.badge = 0});
+  _Action(this.icon, this.label, this.color, this.onTap, {this.badge = 0});
 }
 
 class _ActionButton extends StatelessWidget {
   final _Action action;
-  final Color color;
-  const _ActionButton({required this.action, required this.color});
+  final bool wide;
+  const _ActionButton({required this.action, this.wide = false});
 
   @override
   Widget build(BuildContext context) {
+    final p = context.pal;
+    final c = action.color;
+    final tile = Container(
+      width: wide ? 46 : 42,
+      height: wide ? 46 : 42,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(15),
+        gradient: LinearGradient(colors: [c, shiftHue(c, 28, lighten: 0.06)], begin: Alignment.topLeft, end: Alignment.bottomRight),
+        boxShadow: [BoxShadow(color: fade(c, 0.35), blurRadius: 12, offset: const Offset(0, 6), spreadRadius: -4)],
+      ),
+      child: Icon(action.icon, color: Colors.white, size: 21),
+    );
+    final badged = Badge(
+      isLabelVisible: action.badge > 0,
+      label: Text('${action.badge}'),
+      backgroundColor: kBad,
+      textColor: Colors.white,
+      child: tile,
+    );
     return Panel(
-      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
+      padding: wide ? const EdgeInsets.symmetric(vertical: 12, horizontal: 14) : const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
       onTap: action.onTap,
-      child: Column(children: [
-        Badge(
-          isLabelVisible: action.badge > 0,
-          label: Text('${action.badge}'),
-          child: Icon(action.icon, color: color),
-        ),
-        const SizedBox(height: 6),
-        Text(action.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
+      child: wide
+          ? Row(children: [
+              badged,
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(action.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
+              ),
+              Icon(Icons.chevron_right_rounded, color: p.muted),
+            ])
+          : Column(children: [
+              badged,
+              const SizedBox(height: 7),
+              Text(action.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800)),
+            ]),
+    );
+  }
+}
+
+class _HeroChip extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final VoidCallback? onTap;
+  const _HeroChip({required this.icon, required this.label, this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final chip = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+      decoration: BoxDecoration(color: Colors.white.withAlpha(50), borderRadius: BorderRadius.circular(20)),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        Icon(icon, size: 15, color: Colors.white),
+        const SizedBox(width: 6),
+        Text(label, style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w800)),
       ]),
     );
+    if (onTap == null) return chip;
+    return PressScale(child: GestureDetector(onTap: onTap, child: chip));
   }
 }
 
@@ -258,39 +471,50 @@ class _LedgerTabState extends State<_LedgerTab> {
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
+    final p = context.pal;
     if (!s.canSeeLedger(widget.fundId)) {
       final me = s.myMembership(widget.fundId)!;
       final mine = s.paymentsOfMember(me.id);
-      return ListView(padding: const EdgeInsets.all(16), children: [
+      return ListView(padding: const EdgeInsets.all(20), children: [
         Panel(
-          color: fade(kWarn, 0.08),
+          color: p.tint(kWarn),
+          border: false,
           child: const Text('Rincian transaksi kas ini hanya terlihat oleh pengurus. Kamu tetap bisa melihat saldo, laporan, dan pembayaranmu sendiri.'),
         ),
         const SectionTitle('Pembayaranku'),
-        for (final p in mine)
+        for (final pay in mine)
           ListTile(
-            title: Text(rp(p.amount)),
-            subtitle: Text('${p.method.label} · ${fmtDate(p.createdAt)}'),
+            title: Text(rp(pay.amount), style: const TextStyle(fontWeight: FontWeight.w700)),
+            subtitle: Text('${pay.method.label} · ${fmtDate(pay.createdAt)}', style: TextStyle(color: p.muted)),
             trailing: Pill(
-              p.status == PayStatus.approved ? 'Diterima' : (p.status == PayStatus.pending ? 'Menunggu' : 'Ditolak'),
-              color: p.status == PayStatus.approved ? kGood : (p.status == PayStatus.pending ? kWarn : kBad),
+              pay.status == PayStatus.approved ? 'Diterima' : (pay.status == PayStatus.pending ? 'Menunggu' : 'Ditolak'),
+              color: pay.status == PayStatus.approved ? kGood : (pay.status == PayStatus.pending ? kWarn : kBad),
             ),
           ),
-        if (mine.isEmpty) const EmptyState(icon: Icons.payments_outlined, text: 'Belum ada pembayaran.'),
+        if (mine.isEmpty) const EmptyState(icon: Icons.payments_rounded, text: 'Belum ada pembayaran.'),
       ]);
     }
     var list = s.txnsOf(widget.fundId);
     if (_filter == 1) list = list.where((t) => t.dir == TxnDir.masuk).toList();
     if (_filter == 2) list = list.where((t) => t.dir == TxnDir.keluar).toList();
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+      padding: const EdgeInsets.fromLTRB(20, 10, 20, 28),
       children: [
         chipsWrap([
           for (final (i, label) in [(0, 'Semua'), (1, 'Masuk'), (2, 'Keluar')])
-            ChoiceChip(label: Text(label), selected: _filter == i, onSelected: (_) => setState(() => _filter = i)),
+            ChoiceChip(
+              label: Text(label),
+              selected: _filter == i,
+              showCheckmark: false,
+              selectedColor: p.soft,
+              labelStyle: TextStyle(fontWeight: FontWeight.w700, color: _filter == i ? p.primaryText : p.muted),
+              side: BorderSide(color: _filter == i ? p.primary : p.line),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+              onSelected: (_) => setState(() => _filter = i),
+            ),
         ]),
-        const SizedBox(height: 8),
-        if (list.isEmpty) const EmptyState(icon: Icons.receipt_long_outlined, text: 'Belum ada transaksi.'),
+        const SizedBox(height: 10),
+        if (list.isEmpty) const EmptyState(icon: Icons.receipt_long_rounded, text: 'Belum ada transaksi.'),
         if (list.isNotEmpty)
           Panel(
             padding: const EdgeInsets.symmetric(vertical: 4),
@@ -308,61 +532,61 @@ class TxnTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = context.read<AppState>();
+    final p = context.pal;
     final t = txn;
     final inFlow = t.dir == TxnDir.masuk;
     final color = inFlow ? kGood : kBad;
     return ListTile(
-      leading: CircleAvatar(
-        backgroundColor: fade(color, 0.1),
-        child: Icon(inFlow ? Icons.south_west : Icons.north_east, color: color, size: 18),
-      ),
+      leading: IconTile(inFlow ? Icons.south_west_rounded : Icons.north_east_rounded, color: color, size: 40),
       title: Text(
         t.note.isEmpty ? t.category : t.note,
-        maxLines: 2,
+        maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: TextStyle(decoration: t.corrected ? TextDecoration.lineThrough : null, fontSize: 14),
+        style: TextStyle(decoration: t.corrected ? TextDecoration.lineThrough : null, fontSize: 14, fontWeight: FontWeight.w700),
       ),
       subtitle: Row(children: [
-        Flexible(child: Text('${t.category} · ${fmtDate(t.date)}', style: const TextStyle(fontSize: 12))),
-        if (t.corrected) ...[const SizedBox(width: 6), const Pill('Dikoreksi', color: kMuted)],
+        Flexible(child: Text('${t.category} · ${fmtDate(t.date)}', style: TextStyle(fontSize: 12, color: p.muted))),
+        if (t.corrected) ...[const SizedBox(width: 6), Pill('Dikoreksi', color: p.muted)],
         if (t.correctionOf != null) ...[const SizedBox(width: 6), const Pill('Koreksi', color: kWarn)],
-        if (t.proofPath != null) ...[const SizedBox(width: 6), const Icon(Icons.attach_file, size: 14, color: kMuted)],
+        if (t.proofPath != null) ...[const SizedBox(width: 6), Icon(Icons.attach_file_rounded, size: 14, color: p.muted)],
       ]),
-      trailing: Text('${inFlow ? '+' : '-'}${rp(t.amount)}', style: TextStyle(color: color, fontWeight: FontWeight.w700)),
+      trailing: Text('${inFlow ? '+' : '-'}${rp(t.amount)}', style: TextStyle(color: color, fontWeight: FontWeight.w800)),
       onTap: () => showTxnSheet(context, s, t),
     );
   }
 }
 
 void showTxnSheet(BuildContext context, AppState s, Txn t) {
+  final p = context.pal;
   final inFlow = t.dir == TxnDir.masuk;
   showModalBottomSheet(
     context: context,
     showDragHandle: true,
     isScrollControlled: true,
+    backgroundColor: p.surface,
     builder: (ctx) => SafeArea(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(sourceLabel(t.source), style: const TextStyle(color: kMuted)),
+          Text(sourceLabel(t.source), style: TextStyle(color: p.muted, fontWeight: FontWeight.w600)),
           Text('${inFlow ? '+' : '-'}${rp(t.amount)}',
-              style: TextStyle(fontSize: 30, fontWeight: FontWeight.w800, color: inFlow ? kGood : kBad)),
+              style: TextStyle(fontSize: 32, fontWeight: FontWeight.w800, color: inFlow ? kGood : kBad, letterSpacing: -0.5)),
           const SizedBox(height: 12),
-          _kv('Keterangan', t.note.isEmpty ? '-' : t.note),
-          _kv('Kategori', t.category),
-          _kv('Tanggal', fmtDateLong(t.date)),
-          _kv('Dicatat oleh', '${s.userName(t.createdBy)} · ${fmtDateTime(t.createdAt)}'),
-          if (t.corrected) _kv('Status', 'Sudah dibalik dengan transaksi koreksi'),
-          const SizedBox(height: 12),
+          _kv(ctx, 'Keterangan', t.note.isEmpty ? '-' : t.note),
+          _kv(ctx, 'Kategori', t.category),
+          _kv(ctx, 'Tanggal', fmtDateLong(t.date)),
+          _kv(ctx, 'Dicatat oleh', '${s.userName(t.createdBy)} · ${fmtDateTime(t.createdAt)}'),
+          if (t.corrected) _kv(ctx, 'Status', 'Sudah dibalik dengan transaksi koreksi'),
           if (t.proofPath != null) ...[
-            const Text('Bukti', style: TextStyle(color: kMuted, fontSize: 12)),
+            const SizedBox(height: 12),
+            Text('Bukti', style: TextStyle(color: p.muted, fontSize: 12)),
             const SizedBox(height: 6),
             ProofThumb(t.proofPath, size: 140),
           ],
           if (s.canManage(t.fundId) && !t.corrected && t.correctionOf == null) ...[
             const SizedBox(height: 16),
             OutlinedButton.icon(
-              icon: const Icon(Icons.undo),
+              icon: const Icon(Icons.undo_rounded),
               label: const Text('Buat transaksi koreksi'),
               onPressed: () async {
                 final reason = await askText(ctx, title: 'Alasan koreksi', hint: 'Contoh: nominal salah ketik', ok: 'Koreksi');
@@ -372,8 +596,9 @@ void showTxnSheet(BuildContext context, AppState s, Txn t) {
                 Navigator.pop(ctx);
               },
             ),
-            const Text('Transaksi tidak dihapus. Sistem membuat transaksi pembalik agar riwayat tetap utuh.',
-                style: TextStyle(color: kMuted, fontSize: 12)),
+            const SizedBox(height: 6),
+            Text('Transaksi tidak dihapus. Sistem membuat transaksi pembalik agar riwayat tetap utuh.',
+                style: TextStyle(color: p.muted, fontSize: 12)),
           ],
         ]),
       ),
@@ -381,11 +606,11 @@ void showTxnSheet(BuildContext context, AppState s, Txn t) {
   );
 }
 
-Widget _kv(String k, String v) => Padding(
+Widget _kv(BuildContext context, String k, String v) => Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        SizedBox(width: 110, child: Text(k, style: const TextStyle(color: kMuted))),
-        Expanded(child: Text(v, style: const TextStyle(fontWeight: FontWeight.w500))),
+        SizedBox(width: 110, child: Text(k, style: TextStyle(color: context.pal.muted))),
+        Expanded(child: Text(v, style: const TextStyle(fontWeight: FontWeight.w600))),
       ]),
     );
 
@@ -398,45 +623,48 @@ class _MembersTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
+    final p = context.pal;
     final manage = s.canManage(fundId);
-    final members = s.membersOf(fundId);
+    final fund = s.fundById(fundId)!;
+    final board = s.leaderboard(fundId);
     final me = s.myMembership(fundId)!;
+    final showStreak = fund.mode != FundMode.bebas;
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+      padding: const EdgeInsets.fromLTRB(20, 10, 20, 28),
       children: [
-        if (manage)
-          OutlinedButton.icon(
-            icon: const Icon(Icons.person_add_outlined),
-            label: const Text('Tambah anggota tanpa akun'),
-            onPressed: () async {
-              final name = await askText(context, title: 'Nama anggota', hint: 'Contoh: Budi Santoso', ok: 'Tambah');
-              if (name == null || !context.mounted) return;
-              showResult(context, s.addGuest(fundId, name));
-            },
+        if (manage) FadeSlideIn(child: InviteCard(fundId: fundId)),
+        if (showStreak) ...[
+          const SizedBox(height: 4),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Text('Diurutkan dari streak tepat waktu tertinggi', style: TextStyle(color: p.muted, fontSize: 12.5)),
           ),
-        const SizedBox(height: 8),
+        ],
         Panel(
           padding: const EdgeInsets.symmetric(vertical: 4),
           child: Column(children: [
-            for (final m in members)
+            for (final (m, st) in board)
               Builder(builder: (context) {
                 final arrears = s.arrearsOf(m.id);
                 final open = s.openBillsOfMember(m.id).length;
+                final status = arrears > 0 ? 'Tunggakan ${rp(arrears)}' : (open > 0 ? '$open tagihan berjalan' : 'Lancar');
                 return ListTile(
-                  leading: Avatar(m.displayName, color: m.isGuest ? kMuted : null),
-                  title: Text(m.displayName + (m.id == me.id ? ' (kamu)' : '')),
+                  leading: Avatar(m.displayName, color: m.isGuest ? p.muted : null, radius: 20),
+                  title: Text(m.displayName + (m.id == me.id ? ' (kamu)' : ''), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
                   subtitle: Text(
-                    m.isGuest
-                        ? 'Tanpa akun · ${arrears > 0 ? 'tunggakan ${rp(arrears)}' : (open > 0 ? '$open tagihan berjalan' : 'lancar')}'
-                        : (arrears > 0 ? 'Tunggakan ${rp(arrears)}' : (open > 0 ? '$open tagihan berjalan' : 'Lancar')),
-                    style: TextStyle(color: arrears > 0 ? kBad : null),
+                    '${m.isGuest ? 'Tanpa akun · ' : ''}$status${showStreak ? ' · ${st.level}' : ''}',
+                    style: TextStyle(color: arrears > 0 ? kBad : p.muted, fontSize: 12),
                   ),
-                  trailing: RolePill(m.role),
+                  trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                    if (showStreak) ...[StreakChip(st.streak, compact: true), const SizedBox(width: 6)],
+                    RolePill(m.role),
+                  ]),
                   onTap: manage || s.isOwner(fundId)
                       ? () => showModalBottomSheet(
                             context: context,
                             showDragHandle: true,
                             isScrollControlled: true,
+                            backgroundColor: p.surface,
                             builder: (_) => MemberSheet(membershipId: m.id),
                           )
                       : null,
@@ -447,7 +675,7 @@ class _MembersTab extends StatelessWidget {
         if (me.role != Role.owner) ...[
           const SizedBox(height: 24),
           TextButton.icon(
-            icon: const Icon(Icons.logout, color: kBad),
+            icon: const Icon(Icons.logout_rounded, color: kBad),
             label: const Text('Keluar dari kas ini', style: TextStyle(color: kBad)),
             onPressed: () async {
               final ok = await confirm(context, title: 'Keluar dari kas?', message: 'Tunggakanmu tetap tercatat.', ok: 'Keluar', danger: true);
@@ -470,32 +698,43 @@ class MemberSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
+    final p = context.pal;
     final m = s.membershipById(membershipId)!;
     final manage = s.canManage(m.fundId);
     final owner = s.isOwner(m.fundId);
     final isMe = s.myMembership(m.fundId)?.id == m.id;
     final open = s.openBillsOfMember(m.id);
     final total = open.fold(0, (a, b) => a + b.amount);
+    final st = s.statsOf(m.id);
+    final phone = s.phoneOf(m.id);
 
     return SafeArea(
       child: ConstrainedBox(
-        constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.8),
+        constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.85),
         child: ListView(
           shrinkWrap: true,
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
           children: [
             Row(children: [
-              Avatar(m.displayName, radius: 24),
+              Avatar(m.displayName, radius: 26),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(m.displayName, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
-                  Text(m.isGuest ? 'Anggota tanpa akun' : (s.userById(m.userId!)?.email ?? ''), style: const TextStyle(color: kMuted)),
+                  Text(m.displayName, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+                  Text(m.isGuest ? 'Anggota tanpa akun' : (s.userById(m.userId!)?.email ?? ''), style: TextStyle(color: p.muted)),
                 ]),
               ),
               RolePill(m.role),
             ]),
-            if (!m.active) const Padding(padding: EdgeInsets.only(top: 12), child: Pill('Sudah keluar', color: kMuted)),
+            const SizedBox(height: 14),
+            Row(children: [
+              Expanded(child: StatBox(label: 'Streak', value: '${st.streak}x', icon: Icons.local_fire_department_rounded, color: const Color(0xFFF97316))),
+              const SizedBox(width: 8),
+              Expanded(child: StatBox(label: 'Tepat waktu', value: '${st.onTime}', icon: Icons.check_circle_rounded, color: kGood)),
+              const SizedBox(width: 8),
+              Expanded(child: StatBox(label: 'Level', value: st.level, icon: Icons.military_tech_rounded)),
+            ]),
+            if (!m.active) const Padding(padding: EdgeInsets.only(top: 12), child: Pill('Sudah keluar', color: Color(0xFF8B7A86))),
             if (owner && !isMe && !m.isGuest && m.role != Role.owner && m.active) ...[
               const SectionTitle('Peran'),
               chipsWrap([
@@ -503,28 +742,28 @@ class MemberSheet extends StatelessWidget {
                   ChoiceChip(
                     label: Text(r.label),
                     selected: m.role == r,
+                    showCheckmark: false,
+                    selectedColor: p.soft,
                     onSelected: (_) => showResult(context, s.setRole(m.id, r)),
                   ),
                 ActionChip(
-                  avatar: const Icon(Icons.swap_horiz, size: 18),
+                  avatar: const Icon(Icons.swap_horiz_rounded, size: 18),
                   label: const Text('Jadikan pemilik'),
                   onPressed: () async {
                     final ok = await confirm(context,
-                        title: 'Serahkan kepemilikan?',
-                        message: '${m.displayName} menjadi pemilik dan kamu menjadi bendahara.',
-                        ok: 'Serahkan');
+                        title: 'Serahkan kepemilikan?', message: '${m.displayName} menjadi pemilik dan kamu menjadi bendahara.', ok: 'Serahkan');
                     if (ok && context.mounted) showResult(context, s.setRole(m.id, Role.owner));
                   },
                 ),
               ]),
             ],
-            SectionTitle('Tagihan terbuka', trailing: Text(rp(total), style: const TextStyle(fontWeight: FontWeight.w700))),
-            if (open.isEmpty) const Text('Tidak ada tagihan terbuka.', style: TextStyle(color: kMuted)),
+            SectionTitle('Tagihan terbuka', trailing: Text(rp(total), style: const TextStyle(fontWeight: FontWeight.w800))),
+            if (open.isEmpty) Text('Tidak ada tagihan terbuka.', style: TextStyle(color: p.muted)),
             for (final b in open)
               ListTile(
                 contentPadding: EdgeInsets.zero,
-                title: Text('${b.period} · ${rp(b.amount)}'),
-                subtitle: Text('Jatuh tempo ${fmtDate(b.due)}'),
+                title: Text('${b.period} · ${rp(b.amount)}', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+                subtitle: Text('Jatuh tempo ${fmtDate(b.due)}', style: TextStyle(color: p.muted, fontSize: 12)),
                 trailing: manage
                     ? PopupMenuButton<String>(
                         onSelected: (v) async {
@@ -543,18 +782,47 @@ class MemberSheet extends StatelessWidget {
                       )
                     : BillPill(s.statusOf(b)),
               ),
-            if (manage && open.length > 1) ...[
-              const SizedBox(height: 8),
+            if (manage && open.isNotEmpty) ...[
+              const SizedBox(height: 10),
               FilledButton.icon(
-                icon: const Icon(Icons.payments_outlined),
-                label: Text('Catat semua lunas tunai ${rp(total)}'),
-                onPressed: () => showResult(context, s.recordCash(fundId: m.fundId, membershipId: m.id, billIds: open.map((b) => b.id).toList())),
+                style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50), backgroundColor: const Color(0xFF16A34A), foregroundColor: Colors.white),
+                icon: const Icon(Icons.chat_rounded),
+                label: const Text('Ingatkan lewat WhatsApp', style: TextStyle(fontWeight: FontWeight.w800)),
+                onPressed: () => showReminderSheet(context, m.id),
+              ),
+              if (open.length > 1) ...[
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(50)),
+                  icon: const Icon(Icons.payments_rounded),
+                  label: Text('Catat semua lunas tunai ${rp(total)}'),
+                  onPressed: () => showResult(context, s.recordCash(fundId: m.fundId, membershipId: m.id, billIds: open.map((b) => b.id).toList())),
+                ),
+              ],
+            ],
+            if (manage) ...[
+              const SectionTitle('Kontak'),
+              Panel(
+                onTap: () async {
+                  final v = await askText(context,
+                      title: 'Nomor WhatsApp', hint: '08xxxxxxxxxx', ok: 'Simpan', initial: m.phone, mustFill: false, keyboard: TextInputType.phone);
+                  if (v != null && context.mounted) showResult(context, s.setMemberPhone(m.id, v));
+                },
+                child: Row(children: [
+                  IconTile(Icons.phone_rounded, color: const Color(0xFF16A34A), size: 40),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(phone == null ? 'Tambahkan nomor WhatsApp' : '+$phone',
+                        style: TextStyle(fontWeight: FontWeight.w700, color: phone == null ? p.muted : p.ink)),
+                  ),
+                  Icon(Icons.edit_rounded, color: p.muted, size: 18),
+                ]),
               ),
             ],
             if (manage && !isMe && m.role != Role.owner && m.active) ...[
               const SizedBox(height: 16),
               TextButton.icon(
-                icon: const Icon(Icons.person_remove_outlined, color: kBad),
+                icon: const Icon(Icons.person_remove_rounded, color: kBad),
                 label: const Text('Keluarkan dari kas', style: TextStyle(color: kBad)),
                 onPressed: () async {
                   final ok = await confirm(context,

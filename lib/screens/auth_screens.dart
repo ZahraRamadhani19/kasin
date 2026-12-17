@@ -3,24 +3,29 @@ import 'package:provider/provider.dart';
 
 import '../state/app_state.dart';
 import '../theme.dart';
+import '../utils/responsive.dart';
 import '../widgets/common.dart';
+import '../widgets/decor.dart';
+import '../widgets/google_button.dart';
+import '../widgets/money_art.dart';
+import '../widgets/motion.dart';
 
-class _Brand extends StatelessWidget {
-  const _Brand();
+class Logo extends StatelessWidget {
+  final double size;
+  const Logo({super.key, this.size = 36});
 
   @override
   Widget build(BuildContext context) {
-    return Column(children: [
+    final p = context.pal;
+    return Row(mainAxisSize: MainAxisSize.min, children: [
       Container(
-        width: 72,
-        height: 72,
-        decoration: BoxDecoration(color: kPrimary, borderRadius: BorderRadius.circular(22)),
-        child: const Icon(Icons.account_balance_wallet_rounded, color: Colors.white, size: 38),
+        width: size,
+        height: size,
+        decoration: BoxDecoration(color: p.primary, borderRadius: BorderRadius.circular(size * 0.3)),
+        child: Icon(Icons.account_balance_wallet_rounded, color: p.onPrimary, size: size * 0.56),
       ),
-      const SizedBox(height: 14),
-      const Text('KASIN', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800, letterSpacing: 2)),
-      const SizedBox(height: 4),
-      const Text('Kas bersama, catatan terbuka, semua tenang.', style: TextStyle(color: kMuted)),
+      const SizedBox(width: 10),
+      Text('KASIN', style: TextStyle(fontWeight: FontWeight.w800, fontSize: size * 0.53, letterSpacing: 2)),
     ]);
   }
 }
@@ -37,86 +42,183 @@ class _LoginScreenState extends State<LoginScreen> {
   final _password = TextEditingController();
   bool _hide = true;
 
-  void _login([String? email]) {
-    final r = context.read<AppState>().login(email ?? _email.text, email != null ? '123456' : _password.text);
+  void _login() {
+    final r = context.read<AppState>().login(_email.text, _password.text);
     if (!r.ok) showResult(context, r);
   }
 
+  List<Widget> _form(BuildContext context) => [
+        TextField(
+          controller: _email,
+          keyboardType: TextInputType.emailAddress,
+          decoration: fieldDeco(context, 'Email', hint: 'nama@email.com', prefixIcon: const Icon(Icons.mail_outline_rounded)),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _password,
+          obscureText: _hide,
+          onSubmitted: (_) => _login(),
+          decoration: fieldDeco(
+            context,
+            'Kata sandi',
+            prefixIcon: const Icon(Icons.lock_outline_rounded),
+            suffixIcon: IconButton(
+              icon: Icon(_hide ? Icons.visibility_outlined : Icons.visibility_off_outlined),
+              onPressed: () => setState(() => _hide = !_hide),
+            ),
+          ),
+        ),
+        const SizedBox(height: 18),
+        PressScale(
+          child: FilledButton(
+            style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(56)),
+            onPressed: _login,
+            child: const Text('Masuk', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+          ),
+        ),
+        const SizedBox(height: 16),
+        Row(children: [
+          Expanded(child: Divider(color: context.pal.line)),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Text('atau', style: TextStyle(color: context.pal.muted, fontWeight: FontWeight.w600)),
+          ),
+          Expanded(child: Divider(color: context.pal.line)),
+        ]),
+        const SizedBox(height: 16),
+        const GoogleLoginButton(),
+        const SizedBox(height: 10),
+        Center(
+          child: TextButton(
+            onPressed: () => Navigator.push(context, pageRoute((_) => const RegisterScreen())),
+            child: const Text('Belum punya akun? Daftar', style: TextStyle(fontWeight: FontWeight.w700)),
+          ),
+        ),
+      ];
+
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(24, 48, 24, 24),
-          children: [
-            const _Brand(),
-            const SizedBox(height: 36),
-            TextField(
-              controller: _email,
-              keyboardType: TextInputType.emailAddress,
-              decoration: const InputDecoration(labelText: 'Email', prefixIcon: Icon(Icons.mail_outline), border: OutlineInputBorder()),
+    final p = context.pal;
+    final wide = Screen.width(context) >= 900;
+
+    if (wide) {
+      return Scaffold(
+        body: Row(children: [
+          Expanded(
+            flex: 6,
+            child: HeroCard(
+              color: const Color(0xFFD61F69),
+              padding: const EdgeInsets.fromLTRB(56, 48, 56, 48),
+              child: SizedBox(
+                height: MediaQuery.sizeOf(context).height - 96,
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Row(children: [
+                    Container(
+                      width: 42,
+                      height: 42,
+                      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(13)),
+                      child: const Icon(Icons.account_balance_wallet_rounded, color: Color(0xFFD61F69)),
+                    ),
+                    const SizedBox(width: 12),
+                    const Text('KASIN', style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800, letterSpacing: 3)),
+                  ]),
+                  const Spacer(),
+                  const FadeSlideIn(
+                    child: Text('Kas bareng,\ncatatan terang.',
+                        style: TextStyle(color: Colors.white, fontSize: 52, height: 1.05, fontWeight: FontWeight.w800, letterSpacing: -1.2)),
+                  ),
+                  const SizedBox(height: 14),
+                  FadeSlideIn(
+                    index: 1,
+                    child: Text('Kelola kas kelas, organisasi, keluarga, dan liburan dalam satu aplikasi. Transparan, rapi, dan seru.',
+                        style: TextStyle(color: Colors.white.withAlpha(225), fontSize: 17, height: 1.45)),
+                  ),
+                  const SizedBox(height: 30),
+                  const FadeSlideIn(index: 2, child: SizedBox(width: 460, child: MoneyArt(height: 250, onDark: true))),
+                  const Spacer(),
+                  const Wrap(spacing: 12, runSpacing: 12, children: [
+                    _Feature(Icons.receipt_long_rounded, 'Tagihan otomatis'),
+                    _Feature(Icons.local_fire_department_rounded, 'Streak & lencana'),
+                    _Feature(Icons.verified_user_rounded, 'Laporan transparan'),
+                  ]),
+                ]),
+              ),
             ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _password,
-              obscureText: _hide,
-              onSubmitted: (_) => _login(),
-              decoration: InputDecoration(
-                labelText: 'Kata sandi',
-                prefixIcon: const Icon(Icons.lock_outline),
-                border: const OutlineInputBorder(),
-                suffixIcon: IconButton(
-                  icon: Icon(_hide ? Icons.visibility_outlined : Icons.visibility_off_outlined),
-                  onPressed: () => setState(() => _hide = !_hide),
+          ),
+          Expanded(
+            flex: 5,
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 420),
+                child: ListView(
+                  shrinkWrap: true,
+                  padding: const EdgeInsets.all(32),
+                  children: [
+                    const FadeSlideIn(child: Text('Selamat datang!', style: TextStyle(fontSize: 32, fontWeight: FontWeight.w800, letterSpacing: -0.6))),
+                    const SizedBox(height: 6),
+                    FadeSlideIn(index: 1, child: Text('Masuk untuk melihat kas dan tagihanmu.', style: TextStyle(color: p.muted, fontSize: 15))),
+                    const SizedBox(height: 28),
+                    for (final (i, w) in _form(context).indexed) FadeSlideIn(index: i ~/ 2 + 2, child: w),
+                  ],
                 ),
               ),
             ),
-            const SizedBox(height: 20),
-            FilledButton(
-              style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
-              onPressed: _login,
-              child: const Text('Masuk'),
+          ),
+        ]),
+      );
+    }
+
+    return Scaffold(
+      body: Backdrop(
+        child: SafeArea(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 460),
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
+                children: [
+                  const FadeSlideIn(child: Align(alignment: Alignment.centerLeft, child: Logo())),
+                  const SizedBox(height: 22),
+                  const FadeSlideIn(index: 1, child: MoneyArt(height: 220)),
+                  const SizedBox(height: 26),
+                  const FadeSlideIn(
+                    index: 2,
+                    child: Text('Kas bareng,\ncatatan terang.',
+                        style: TextStyle(fontSize: 30, height: 1.15, fontWeight: FontWeight.w800, letterSpacing: -0.6)),
+                  ),
+                  const SizedBox(height: 8),
+                  FadeSlideIn(
+                    index: 3,
+                    child: Text('Semua kas kelas, organisasi, dan liburan dalam satu akun.',
+                        style: TextStyle(fontSize: 15, height: 1.45, color: p.muted)),
+                  ),
+                  const SizedBox(height: 22),
+                  for (final (i, w) in _form(context).indexed) FadeSlideIn(index: i ~/ 2 + 4, child: w),
+                ],
+              ),
             ),
-            const SizedBox(height: 8),
-            TextButton(
-              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const RegisterScreen())),
-              child: const Text('Belum punya akun? Daftar'),
-            ),
-            const SizedBox(height: 24),
-            Panel(
-              color: fade(kPrimary, 0.06),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                const Text('Coba dengan akun demo', style: TextStyle(fontWeight: FontWeight.w700)),
-                const SizedBox(height: 4),
-                const Text('Kata sandi semua akun: 123456', style: TextStyle(color: kMuted, fontSize: 12)),
-                const SizedBox(height: 12),
-                _DemoTile(name: 'Rina Lestari', role: 'Bendahara Kas Kelas SI-3', onTap: () => _login('rina@kasin.id')),
-                _DemoTile(name: 'Dimas Pratama', role: 'Penyetuju kelas · Pemilik Cybernetix', onTap: () => _login('dimas@kasin.id')),
-                _DemoTile(name: 'Andi Saputra', role: 'Anggota kelas · Pemilik kas liburan', onTap: () => _login('andi@kasin.id')),
-              ]),
-            ),
-          ],
+          ),
         ),
       ),
     );
   }
 }
 
-class _DemoTile extends StatelessWidget {
-  final String name;
-  final String role;
-  final VoidCallback onTap;
-  const _DemoTile({required this.name, required this.role, required this.onTap});
+class _Feature extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  const _Feature(this.icon, this.label);
 
   @override
   Widget build(BuildContext context) {
-    return ListTile(
-      contentPadding: EdgeInsets.zero,
-      leading: Avatar(name),
-      title: Text(name, style: const TextStyle(fontWeight: FontWeight.w600)),
-      subtitle: Text(role, style: const TextStyle(fontSize: 12)),
-      trailing: const Icon(Icons.login),
-      onTap: onTap,
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(color: Colors.white.withAlpha(36), borderRadius: BorderRadius.circular(30)),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        Icon(icon, color: Colors.white, size: 18),
+        const SizedBox(width: 8),
+        Text(label, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+      ]),
     );
   }
 }
@@ -136,39 +238,57 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
   @override
   Widget build(BuildContext context) {
-    InputDecoration deco(String label, IconData icon) =>
-        InputDecoration(labelText: label, prefixIcon: Icon(icon), border: const OutlineInputBorder());
     return Scaffold(
-      appBar: AppBar(title: const Text('Daftar akun')),
-      body: ListView(
-        padding: const EdgeInsets.all(24),
-        children: [
-          TextField(controller: _name, decoration: deco('Nama lengkap', Icons.person_outline)),
-          const SizedBox(height: 12),
-          TextField(controller: _email, keyboardType: TextInputType.emailAddress, decoration: deco('Email', Icons.mail_outline)),
-          const SizedBox(height: 12),
-          TextField(controller: _phone, keyboardType: TextInputType.phone, decoration: deco('No. HP (opsional)', Icons.phone_outlined)),
-          const SizedBox(height: 12),
-          TextField(controller: _password, obscureText: true, decoration: deco('Kata sandi (min. 6 karakter)', Icons.lock_outline)),
-          const SizedBox(height: 24),
-          FilledButton(
-            style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
-            onPressed: () {
-              final r = context.read<AppState>().register(
-                    name: _name.text,
-                    email: _email.text,
-                    phone: _phone.text,
-                    password: _password.text,
-                  );
-              if (r.ok) {
-                Navigator.pop(context);
-              } else {
-                showResult(context, r);
-              }
-            },
-            child: const Text('Daftar'),
+      appBar: AppBar(title: const Text('Daftar akun', style: TextStyle(fontWeight: FontWeight.w800))),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 460),
+          child: ListView(
+            padding: const EdgeInsets.all(24),
+            children: [
+              Text('Satu akun untuk semua kasmu.', style: TextStyle(color: context.pal.muted, fontSize: 15)),
+              const SizedBox(height: 20),
+              TextField(controller: _name, decoration: fieldDeco(context, 'Nama lengkap', prefixIcon: const Icon(Icons.person_outline_rounded))),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _email,
+                keyboardType: TextInputType.emailAddress,
+                decoration: fieldDeco(context, 'Email', prefixIcon: const Icon(Icons.mail_outline_rounded)),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _phone,
+                keyboardType: TextInputType.phone,
+                decoration: fieldDeco(context, 'No. WhatsApp (opsional)',
+                    helper: 'Dipakai bendahara untuk mengirim pengingat', prefixIcon: const Icon(Icons.phone_outlined)),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _password,
+                obscureText: true,
+                decoration: fieldDeco(context, 'Kata sandi (min. 6 karakter)', prefixIcon: const Icon(Icons.lock_outline_rounded)),
+              ),
+              const SizedBox(height: 24),
+              FilledButton(
+                style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(56)),
+                onPressed: () {
+                  final r = context.read<AppState>().register(
+                        name: _name.text,
+                        email: _email.text,
+                        phone: _phone.text,
+                        password: _password.text,
+                      );
+                  if (r.ok) {
+                    Navigator.pop(context);
+                  } else {
+                    showResult(context, r);
+                  }
+                },
+                child: const Text('Daftar', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }

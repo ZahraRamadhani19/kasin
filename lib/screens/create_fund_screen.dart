@@ -6,7 +6,11 @@ import '../models/models.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import '../utils/format.dart';
+import '../utils/responsive.dart';
 import '../widgets/common.dart';
+import '../widgets/decor.dart';
+import '../widgets/money_art.dart';
+import '../widgets/motion.dart';
 import 'fund_detail_screen.dart';
 
 class CreateFundScreen extends StatefulWidget {
@@ -34,6 +38,8 @@ class _CreateFundScreenState extends State<CreateFundScreen> {
   Quorum _quorum = Quorum.single;
   bool _transparent = true;
   int _grace = 2;
+  final _typeName = TextEditingController();
+  int _iconIndex = 0;
 
   void _applyTemplate(FundTemplate t) {
     setState(() {
@@ -58,6 +64,9 @@ class _CreateFundScreenState extends State<CreateFundScreen> {
   }
 
   String? _validate(int step) {
+    if (step == 0 && _tpl.key == 'lainnya' && _typeName.text.trim().length < 3) {
+      return 'Tulis nama jenis kasmu (minimal 3 huruf).';
+    }
     if (step == 1) {
       if (_name.text.trim().length < 3) return 'Nama kas minimal 3 karakter.';
       if (_mode == FundMode.rutin || _mode == FundMode.patungan) {
@@ -87,6 +96,8 @@ class _CreateFundScreenState extends State<CreateFundScreen> {
       targetAmount: _mode == FundMode.target ? parseRp(_target.text) : null,
       targetDate: _mode == FundMode.target ? _targetDate : null,
       paymentInfo: _payInfo.text,
+      typeLabel: _tpl.key == 'lainnya' ? _typeName.text : '',
+      iconIndex: _tpl.key == 'lainnya' ? _iconIndex : -1,
       categories: _tpl.categories,
       planName: switch (_mode) {
         FundMode.rutin => 'Iuran ${_freq.label.toLowerCase()}',
@@ -98,21 +109,22 @@ class _CreateFundScreenState extends State<CreateFundScreen> {
       planFreq: _freq,
       planStart: _start,
     );
-    await showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        icon: const Icon(Icons.check_circle, color: kGood, size: 40),
-        title: Text('${f.name} siap!'),
-        content: Column(mainAxisSize: MainAxisSize.min, children: [
-          const Text('Bagikan kode ini agar anggota bisa bergabung:'),
-          const SizedBox(height: 12),
-          SelectableText(f.inviteCode, style: const TextStyle(fontSize: 32, fontWeight: FontWeight.w800, letterSpacing: 6)),
-        ]),
-        actions: [FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('Buka kas'))],
+    await showCelebration(
+      context,
+      color: Color(f.color),
+      icon: Icons.celebration_rounded,
+      title: '${f.name} siap! 🎉',
+      subtitle: 'Bagikan kode ini supaya teman-temanmu bisa gabung.',
+      extra: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+        decoration: BoxDecoration(color: fade(Color(f.color), 0.12), borderRadius: BorderRadius.circular(18)),
+        child: SelectableText(f.inviteCode,
+            style: TextStyle(fontSize: 32, fontWeight: FontWeight.w900, letterSpacing: 6, color: Color(f.color))),
       ),
+      button: 'Buka kas',
     );
     if (!mounted) return;
-    Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => FundDetailScreen(fundId: f.id)));
+    Navigator.pushReplacement(context, pageRoute((_) => FundDetailScreen(fundId: f.id)));
   }
 
   Widget _dateTile(String label, DateTime value, ValueChanged<DateTime> onPick, {DateTime? first}) {
@@ -142,27 +154,67 @@ class _CreateFundScreenState extends State<CreateFundScreen> {
         title: const Text('Pilih jenis kas'),
         isActive: _step >= 0,
         state: _step > 0 ? StepState.complete : StepState.indexed,
-        content: Align(
-          alignment: Alignment.centerLeft,
-          child: chipsWrap([
-            for (final t in fundTemplates)
-              ChoiceChip(
-                avatar: Icon(t.icon, size: 18, color: Color(t.color)),
-                label: Text(t.label),
-                selected: _tpl.key == t.key,
-                onSelected: (_) => _applyTemplate(t),
-              ),
-          ]),
-        ),
+        content: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          LayoutBuilder(builder: (context, c) {
+            final cols = (c.maxWidth / 175).floor().clamp(2, 6);
+            final w = (c.maxWidth - (cols - 1) * 10) / cols;
+            return Wrap(spacing: 10, runSpacing: 10, children: [
+              for (final (i, t) in fundTemplates.indexed)
+                SizedBox(
+                  width: w,
+                  child: FadeSlideIn(index: i, child: _TypeCard(t: t, selected: _tpl.key == t.key, onTap: () => _applyTemplate(t))),
+                ),
+            ]);
+          }),
+          AnimatedSize(
+            duration: const Duration(milliseconds: 350),
+            curve: Curves.easeOutCubic,
+            child: _tpl.key != 'lainnya'
+                ? const SizedBox(width: double.infinity)
+                : Padding(
+                    padding: const EdgeInsets.only(top: 14),
+                    child: Panel(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        TextField(
+                          controller: _typeName,
+                          onChanged: (_) => setState(() {}),
+                          decoration: fieldDeco(context, 'Nama jenis kas', hint: 'Contoh: Kas Band, Kas Geng Motor, Kas Alumni'),
+                        ),
+                        const SizedBox(height: 12),
+                        const Text('Pilih ikon', style: TextStyle(fontWeight: FontWeight.w700)),
+                        const SizedBox(height: 8),
+                        Wrap(spacing: 8, runSpacing: 8, children: [
+                          for (final (i, ic) in customFundIcons.indexed)
+                            PressScale(
+                              child: GestureDetector(
+                                onTap: () => setState(() => _iconIndex = i),
+                                child: AnimatedContainer(
+                                  duration: const Duration(milliseconds: 250),
+                                  width: 44,
+                                  height: 44,
+                                  decoration: BoxDecoration(
+                                    color: _iconIndex == i ? Color(_color) : fade(Color(_color), 0.12),
+                                    borderRadius: BorderRadius.circular(14),
+                                  ),
+                                  child: Icon(ic, color: _iconIndex == i ? Colors.white : Color(_color), size: 22),
+                                ),
+                              ),
+                            ),
+                        ]),
+                      ]),
+                    ),
+                  ),
+          ),
+        ]),
       ),
       Step(
         title: const Text('Detail dan jadwal'),
         isActive: _step >= 1,
         state: _step > 1 ? StepState.complete : StepState.indexed,
         content: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          TextField(controller: _name, decoration: const InputDecoration(labelText: 'Nama kas', hintText: 'Contoh: Kas Kelas SI-3', border: OutlineInputBorder())),
+          TextField(controller: _name, onChanged: (_) => setState(() {}), decoration: fieldDeco(context, 'Nama kas', hint: 'Contoh: Kas Kelas SI-3')),
           gap,
-          TextField(controller: _desc, maxLines: 2, decoration: const InputDecoration(labelText: 'Deskripsi (opsional)', border: OutlineInputBorder())),
+          TextField(controller: _desc, maxLines: 2, decoration: fieldDeco(context, 'Deskripsi (opsional)')),
           gap,
           const Text('Mode kas', style: TextStyle(fontWeight: FontWeight.w600)),
           const SizedBox(height: 6),
@@ -180,7 +232,7 @@ class _CreateFundScreenState extends State<CreateFundScreen> {
               ),
           ]),
           const SizedBox(height: 4),
-          Text(_mode.hint, style: const TextStyle(color: kMuted, fontSize: 12)),
+          Text(_mode.hint, style: TextStyle(color: context.pal.muted, fontSize: 12)),
           gap,
           if (_mode == FundMode.rutin) ...[
             chipsWrap([
@@ -188,7 +240,7 @@ class _CreateFundScreenState extends State<CreateFundScreen> {
                 ChoiceChip(label: Text(f.label), selected: _freq == f, onSelected: (_) => setState(() => _freq = f)),
             ]),
             gap,
-            MoneyField(controller: _amount, label: 'Iuran per orang ${_freq.per}'),
+            MoneyField(controller: _amount, label: 'Iuran per orang ${_freq.per}', onChanged: (_) => setState(() {})),
             _dateTile('Mulai tagihan pertama', _start, (d) => setState(() => _start = d)),
           ],
           if (_mode == FundMode.target) ...[
@@ -198,7 +250,7 @@ class _CreateFundScreenState extends State<CreateFundScreen> {
               controller: _members,
               keyboardType: TextInputType.number,
               onChanged: (_) => setState(() {}),
-              decoration: const InputDecoration(labelText: 'Perkiraan jumlah anggota', border: OutlineInputBorder()),
+              decoration: fieldDeco(context, 'Perkiraan jumlah anggota'),
             ),
             gap,
             chipsWrap([
@@ -219,16 +271,12 @@ class _CreateFundScreenState extends State<CreateFundScreen> {
             _dateTile('Batas bayar', _start, (d) => setState(() => _start = d)),
           ],
           if (_mode == FundMode.bebas)
-            const Text('Tidak ada tagihan otomatis. Cocok untuk kas pribadi, dana sosial, atau kas kepanitiaan.',
-                style: TextStyle(color: kMuted)),
+            Text('Tidak ada tagihan otomatis. Cocok untuk kas pribadi, dana sosial, atau kas kepanitiaan.',
+                style: TextStyle(color: context.pal.muted)),
           gap,
           TextField(
             controller: _payInfo,
-            decoration: const InputDecoration(
-              labelText: 'Info pembayaran (opsional)',
-              hintText: 'Contoh: BCA 1234567890 a.n. Rina',
-              border: OutlineInputBorder(),
-            ),
+            decoration: fieldDeco(context, 'Info pembayaran (opsional)', hint: 'Contoh: BCA 1234567890 a.n. Rina'),
           ),
         ]),
       ),
@@ -261,14 +309,19 @@ class _CreateFundScreenState extends State<CreateFundScreen> {
           gap,
           const Text('Warna kas', style: TextStyle(fontWeight: FontWeight.w600)),
           const SizedBox(height: 6),
-          Wrap(spacing: 10, children: [
+          Wrap(spacing: 10, runSpacing: 10, children: [
             for (final c in fundPalette)
               GestureDetector(
                 onTap: () => setState(() => _color = c),
-                child: CircleAvatar(
-                  radius: 16,
-                  backgroundColor: Color(c),
-                  child: _color == c ? const Icon(Icons.check, color: Colors.white, size: 18) : null,
+                child: AnimatedScale(
+                  scale: _color == c ? 1.18 : 1,
+                  duration: const Duration(milliseconds: 250),
+                  curve: Curves.easeOutBack,
+                  child: CircleAvatar(
+                    radius: 17,
+                    backgroundColor: Color(c),
+                    child: _color == c ? const Icon(Icons.check, color: Colors.white, size: 18) : null,
+                  ),
                 ),
               ),
           ]),
@@ -281,7 +334,7 @@ class _CreateFundScreenState extends State<CreateFundScreen> {
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(_name.text.isEmpty ? '(tanpa nama)' : _name.text, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
             const SizedBox(height: 8),
-            Text('Jenis: ${_tpl.label} · ${_mode.label}'),
+            Text('Jenis: ${_tpl.key == 'lainnya' && _typeName.text.trim().isNotEmpty ? _typeName.text.trim() : _tpl.label} · ${_mode.label}'),
             if (_mode == FundMode.rutin) Text('Iuran: ${rp(parseRp(_amount.text))} ${_freq.per}, mulai ${fmtDate(_start)}'),
             if (_mode == FundMode.target) ...[
               Text('Target: ${rp(parseRp(_target.text))} sebelum ${fmtDate(_targetDate)}'),
@@ -292,42 +345,242 @@ class _CreateFundScreenState extends State<CreateFundScreen> {
             Text('Transparansi: ${_transparent ? 'terbuka untuk anggota' : 'hanya pengurus'}'),
             Text('Masa tenggang: $_grace hari'),
             const SizedBox(height: 8),
-            const Text('Kamu akan menjadi Pemilik kas ini.', style: TextStyle(color: kMuted)),
+            Text('Kamu akan menjadi Pemilik kas ini.', style: TextStyle(color: context.pal.muted)),
           ]),
         ),
       ),
     ];
 
+    const titles = ['Jenis', 'Detail', 'Aturan', 'Periksa'];
+    final color = Color(_color);
+    final typeName = _tpl.key == 'lainnya' && _typeName.text.trim().isNotEmpty ? _typeName.text.trim() : _tpl.label;
+    final icon = _tpl.key == 'lainnya' ? customFundIcons[_iconIndex] : _tpl.icon;
+
+    void next() {
+      final err = _validate(_step);
+      if (err != null) return toast(context, err);
+      if (_step == steps.length - 1) {
+        _create();
+      } else {
+        setState(() => _step++);
+      }
+    }
+
     return Scaffold(
-      appBar: AppBar(title: const Text('Buat kas baru')),
-      body: Stepper(
-        currentStep: _step,
-        onStepTapped: (i) {
-          if (i > _step) {
-            final err = _validate(_step);
-            if (err != null) return toast(context, err);
-          }
-          setState(() => _step = i);
-        },
-        onStepContinue: () {
-          final err = _validate(_step);
-          if (err != null) return toast(context, err);
-          if (_step == steps.length - 1) {
-            _create();
-          } else {
-            setState(() => _step++);
-          }
-        },
-        onStepCancel: _step == 0 ? null : () => setState(() => _step--),
-        controlsBuilder: (ctx, details) => Padding(
-          padding: const EdgeInsets.only(top: 16),
-          child: Row(children: [
-            FilledButton(onPressed: details.onStepContinue, child: Text(_step == steps.length - 1 ? 'Buat kas' : 'Lanjut')),
-            const SizedBox(width: 8),
-            if (_step > 0) TextButton(onPressed: details.onStepCancel, child: const Text('Kembali')),
+      appBar: AppBar(title: const Text('Buat kas baru', style: TextStyle(fontWeight: FontWeight.w800))),
+      body: Backdrop(
+        child: MaxWidth(
+          maxWidth: 980,
+          child: ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 120), children: [
+            // pratinjau kas yang sedang dibuat
+            FadeSlideIn(
+              child: HeroCard(
+                color: color,
+                child: Row(children: [
+                  AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 400),
+                    transitionBuilder: (c, a) => RotationTransition(turns: Tween(begin: -0.25, end: 0.0).animate(a), child: ScaleTransition(scale: a, child: c)),
+                    child: Container(
+                      key: ValueKey(icon),
+                      width: 56,
+                      height: 56,
+                      decoration: BoxDecoration(color: Colors.white.withAlpha(60), borderRadius: BorderRadius.circular(18)),
+                      child: Icon(icon, color: Colors.white, size: 30),
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(typeName.toUpperCase(),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: Colors.white.withAlpha(215), fontSize: 11.5, fontWeight: FontWeight.w800, letterSpacing: 1.2)),
+                      const SizedBox(height: 2),
+                      Text(_name.text.trim().isEmpty ? 'Kas barumu' : _name.text.trim(),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w900)),
+                      const SizedBox(height: 2),
+                      Text(
+                        _mode == FundMode.bebas ? 'Tanpa iuran wajib' : '${rp(parseRp(_amount.text))} ${_freq.per} · ${_mode.label}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: Colors.white.withAlpha(225), fontSize: 13, fontWeight: FontWeight.w600),
+                      ),
+                    ]),
+                  ),
+                  const SizedBox(width: 8),
+                  const Coin(size: 40),
+                ]),
+              ),
+            ),
+            const SizedBox(height: 18),
+            // indikator langkah
+            Row(children: [
+              for (var i = 0; i < titles.length; i++) ...[
+                if (i > 0) const SizedBox(width: 8),
+                Expanded(
+                  child: GestureDetector(
+                    onTap: () {
+                      if (i > _step) {
+                        final err = _validate(_step);
+                        if (err != null) return toast(context, err);
+                        if (i > _step + 1) return;
+                      }
+                      setState(() => _step = i);
+                    },
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(6),
+                        child: TweenAnimationBuilder<double>(
+                          tween: Tween(end: i <= _step ? 1.0 : 0.0),
+                          duration: const Duration(milliseconds: 450),
+                          curve: Curves.easeOutCubic,
+                          builder: (_, v, __) => LinearProgressIndicator(
+                            value: v,
+                            minHeight: 6,
+                            color: color,
+                            backgroundColor: fade(color, 0.15),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text('${i + 1}. ${titles[i]}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: i == _step ? FontWeight.w800 : FontWeight.w600,
+                            color: i == _step ? color : context.pal.muted,
+                          )),
+                    ]),
+                  ),
+                ),
+              ],
+            ]),
+            const SizedBox(height: 16),
+            AnimatedSwitcher(
+              duration: const Duration(milliseconds: 420),
+              switchInCurve: Curves.easeOutCubic,
+              switchOutCurve: Curves.easeInCubic,
+              transitionBuilder: (child, a) => FadeTransition(
+                opacity: a,
+                child: SlideTransition(position: Tween(begin: const Offset(0.08, 0), end: Offset.zero).animate(a), child: child),
+              ),
+              layoutBuilder: (current, previous) => Stack(alignment: Alignment.topCenter, children: [...previous, if (current != null) current]),
+              child: KeyedSubtree(
+                key: ValueKey(_step),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(_stepTitle(steps[_step]), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900)),
+                  const SizedBox(height: 12),
+                  _step == 0 ? steps[0].content : Panel(child: steps[_step].content),
+                ]),
+              ),
+            ),
           ]),
         ),
-        steps: steps,
+      ),
+      bottomNavigationBar: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+          child: Center(
+            heightFactor: 1,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 940),
+              child: Row(children: [
+              if (_step > 0) ...[
+                Expanded(
+                  flex: 2,
+                  child: OutlinedButton(
+                    style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(54)),
+                    onPressed: () => setState(() => _step--),
+                    child: const Text('Kembali', style: TextStyle(fontWeight: FontWeight.w700)),
+                  ),
+                ),
+                const SizedBox(width: 10),
+              ],
+              Expanded(
+                flex: 3,
+                child: PressScale(
+                  child: FilledButton.icon(
+                    style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(54), backgroundColor: color, foregroundColor: Colors.white),
+                    onPressed: next,
+                    icon: Icon(_step == steps.length - 1 ? Icons.rocket_launch_rounded : Icons.arrow_forward_rounded),
+                    label: Text(_step == steps.length - 1 ? 'Buat kas sekarang' : 'Lanjut',
+                        style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15.5)),
+                  ),
+                ),
+              ),
+            ]),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  String _stepTitle(Step s) {
+    final t = s.title;
+    return t is Text ? (t.data ?? '') : '';
+  }
+}
+
+class _TypeCard extends StatelessWidget {
+  final FundTemplate t;
+  final bool selected;
+  final VoidCallback onTap;
+  const _TypeCard({required this.t, required this.selected, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal;
+    final c = Color(t.color);
+    return PressScale(
+      child: GestureDetector(
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 300),
+          curve: Curves.easeOutCubic,
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(20),
+            gradient: selected ? LinearGradient(colors: [c, shiftHue(c, 30, lighten: 0.05)], begin: Alignment.topLeft, end: Alignment.bottomRight) : null,
+            color: selected ? null : p.surface,
+            border: Border.all(color: selected ? Colors.transparent : p.line),
+            boxShadow: selected ? [BoxShadow(color: fade(c, 0.4), blurRadius: 18, offset: const Offset(0, 10), spreadRadius: -6)] : null,
+          ),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 300),
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(color: selected ? Colors.white.withAlpha(60) : fade(c, 0.13), borderRadius: BorderRadius.circular(13)),
+                child: Icon(t.icon, color: selected ? Colors.white : c, size: 22),
+              ),
+              const Spacer(),
+              AnimatedScale(
+                scale: selected ? 1 : 0,
+                duration: const Duration(milliseconds: 300),
+                curve: Curves.easeOutBack,
+                child: const Icon(Icons.check_circle_rounded, color: Colors.white, size: 22),
+              ),
+            ]),
+            const SizedBox(height: 10),
+            Text(t.label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5, color: selected ? Colors.white : p.ink)),
+            const SizedBox(height: 2),
+            SizedBox(
+              height: 32,
+              child: Text(t.hint,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 11.5, height: 1.3, color: selected ? Colors.white.withAlpha(225) : p.muted)),
+            ),
+          ]),
+        ),
       ),
     );
   }

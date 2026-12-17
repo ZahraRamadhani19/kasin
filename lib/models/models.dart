@@ -142,6 +142,11 @@ class Fund {
   int? targetAmount;
   DateTime? targetDate;
   String paymentInfo;
+  String? qrisPath;
+  /// Nama jenis kas buatan sendiri (untuk jenis "Lainnya").
+  String typeLabel;
+  /// Indeks ikon pilihan dari customFundIcons (untuk jenis "Lainnya"), -1 = bawaan.
+  int iconIndex;
   List<String> categories;
   DateTime createdAt;
   bool archived;
@@ -161,6 +166,9 @@ class Fund {
     this.targetAmount,
     this.targetDate,
     this.paymentInfo = '',
+    this.qrisPath,
+    this.typeLabel = '',
+    this.iconIndex = -1,
     required this.categories,
     required this.createdAt,
     this.archived = false,
@@ -181,6 +189,9 @@ class Fund {
         'targetAmount': targetAmount,
         'targetDate': _iso(targetDate),
         'paymentInfo': paymentInfo,
+        'qrisPath': qrisPath,
+        'typeLabel': typeLabel,
+        'iconIndex': iconIndex,
         'categories': categories,
         'createdAt': _iso(createdAt),
         'archived': archived,
@@ -201,6 +212,9 @@ class Fund {
         targetAmount: j['targetAmount'],
         targetDate: _date(j['targetDate']),
         paymentInfo: j['paymentInfo'] ?? '',
+        qrisPath: j['qrisPath'],
+        typeLabel: j['typeLabel'] ?? '',
+        iconIndex: j['iconIndex'] ?? -1,
         categories: List<String>.from(j['categories'] ?? const []),
         createdAt: _date(j['createdAt'])!,
         archived: j['archived'] ?? false,
@@ -212,6 +226,7 @@ class Membership {
   final String fundId;
   String? userId; // null = anggota tanpa akun
   String displayName;
+  String phone;
   Role role;
   bool active;
   DateTime joinedAt;
@@ -221,6 +236,7 @@ class Membership {
     required this.fundId,
     this.userId,
     required this.displayName,
+    this.phone = '',
     required this.role,
     this.active = true,
     required this.joinedAt,
@@ -233,6 +249,7 @@ class Membership {
         'fundId': fundId,
         'userId': userId,
         'displayName': displayName,
+        'phone': phone,
         'role': role.name,
         'active': active,
         'joinedAt': _iso(joinedAt),
@@ -243,6 +260,7 @@ class Membership {
         fundId: j['fundId'],
         userId: j['userId'],
         displayName: j['displayName'],
+        phone: j['phone'] ?? '',
         role: Role.values.byName(j['role']),
         active: j['active'] ?? true,
         joinedAt: _date(j['joinedAt'])!,
@@ -305,6 +323,7 @@ class Bill {
   BillStatus status; // unpaid | pending | paid | waived
   String? paymentId;
   String? waiveReason;
+  DateTime? paidAt;
   bool remindedDue;
   bool remindedLate;
 
@@ -320,6 +339,7 @@ class Bill {
     this.status = BillStatus.unpaid,
     this.paymentId,
     this.waiveReason,
+    this.paidAt,
     this.remindedDue = false,
     this.remindedLate = false,
   });
@@ -336,6 +356,7 @@ class Bill {
         'status': status.name,
         'paymentId': paymentId,
         'waiveReason': waiveReason,
+        'paidAt': _iso(paidAt),
         'remindedDue': remindedDue,
         'remindedLate': remindedLate,
       };
@@ -352,6 +373,7 @@ class Bill {
         status: BillStatus.values.byName(j['status']),
         paymentId: j['paymentId'],
         waiveReason: j['waiveReason'],
+        paidAt: _date(j['paidAt']),
         remindedDue: j['remindedDue'] ?? false,
         remindedLate: j['remindedLate'] ?? false,
       );

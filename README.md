@@ -4,6 +4,59 @@ Sistem Manajemen Keuangan Kolektif: satu akun untuk banyak kas (kelas, organisas
 
 Versi ini menyimpan data **di perangkat** (shared_preferences) dan sudah berisi data demo, jadi bisa langsung dipresentasikan tanpa server. Semua logika ada di `lib/state/app_state.dart`, sehingga nanti mudah dipindahkan ke API Laravel.
 
+## Fitur unggulan
+
+- **Tampilan baru**: tema Rose (pink + ungu tua) dengan font Plus Jakarta Sans, kartu kas berwarna, dan **mode gelap** (Profil → Mode gelap).
+- **Streak, level, dan lencana**: setiap pembayaran tepat waktu menambah streak. Level naik dari Pemula sampai Legenda Kas. Ada 7 lencana (Anti Telat, Bebas Tunggakan, Bayar di Muka, Sultan Kas, dan lainnya) di menu Profil.
+- **Bayar cepat**: tombol Bayar di beranda membuka lembar bayar satu langkah. Scan QRIS, unggah bukti, selesai. Setelahnya muncul layar perayaan berisi konfeti, streak, dan lencana baru.
+- **QRIS kas**: pemilik bisa mengunggah gambar QRIS di Pengaturan kas.
+- **Bayar di muka**: bayar beberapa periode ke depan sekaligus.
+- **Pengingat WhatsApp personal**: nada Lucu, Santai, atau Formal, langsung ke nomor anggota.
+- **Rapor kas bulanan**: nilai A–D, anggota paling rajin, pengeluaran terbesar, siap dibagikan ke grup.
+
+Data demo otomatis dibuat ulang saat pertama kali membuka versi ini.
+
+## Animasi dan layar pembuka
+
+- Layar pembuka animasi: logo memantul, ikon mengorbit, huruf KASIN muncul satu per satu, bilah loading.
+- Di web, layar loading HTML tampil selama Flutter dimuat, lalu otomatis diganti layar pembuka.
+- Kartu dan daftar muncul bergantian (fade + slide), saldo berjalan naik, kartu saldo bergradasi bergerak pelan, banner promo bergeser otomatis, ikon api streak berdenyut, kartu mengecil saat ditekan.
+
+## Tampilan di semua ukuran layar
+
+- **HP** (lebar di bawah 720 px, termasuk HP kecil 320 px): menu di bawah, satu kolom.
+- **Tablet** (720–1099 px): menu di samping, isi di tengah.
+- **Web/laptop** (1100 px ke atas): menu samping dengan kartu profil, beranda berbentuk grid (saldo, aksi cepat, tagihan, streak, banner, kas, tindakan, jadwal), halaman masuk dua panel.
+- Ukuran huruf mengikuti pengaturan HP, tapi dibatasi agar tata letak tidak rusak.
+
+## Versi web (online)
+
+Setiap kali kamu `git push` ke branch `main`, GitHub otomatis membangun versi web dan menerbitkannya di:
+
+`https://zahraramadhani19.github.io/kasin/`
+
+Aktifkan sekali saja: buka repo di GitHub → **Settings → Pages → Source: GitHub Actions**. Repo harus **Public** (GitHub Pages gratis hanya untuk repo publik).
+
+## Versi HP (APK Android)
+
+Setiap kali kamu `git push`, GitHub juga membangun **kasin.apk**. Unduh dari halaman **Releases** di repo (kanan halaman repo, atau `https://github.com/ZahraRamadhani19/kasin/releases/latest`), lalu buka file itu di HP Android untuk memasangnya.
+
+Mau membangun sendiri di laptop? Pasang Android Studio, lalu jalankan:
+
+```bash
+flutter build apk --release
+```
+
+Hasilnya ada di `build/app/outputs/flutter-apk/app-release.apk`.
+
+## Pengaturan sekali jalan (setelah `flutter create .`)
+
+```bash
+dart run tool/setup_platform.dart     # nama aplikasi KASIN, izin internet, izin kamera/galeri iOS, judul web
+dart run flutter_launcher_icons       # ikon aplikasi KASIN untuk Android, iOS, dan web
+dart run flutter_native_splash:create # layar pembuka bawaan Android/iOS (pink + logo)
+```
+
 ## Cara menjalankan
 
 Butuh Flutter 3.22 atau lebih baru (`flutter --version`).
@@ -16,16 +69,7 @@ flutter pub get
 flutter run
 ```
 
-**iOS saja:** tambahkan ke `ios/Runner/Info.plist` agar bisa memilih foto bukti:
-
-```xml
-<key>NSPhotoLibraryUsageDescription</key>
-<string>Untuk melampirkan foto bukti pembayaran dan nota.</string>
-<key>NSCameraUsageDescription</key>
-<string>Untuk memotret bukti pembayaran dan nota.</string>
-```
-
-Android tidak butuh pengaturan tambahan.
+Izin kamera/galeri iOS dan izin internet Android sudah diatur oleh `dart run tool/setup_platform.dart`.
 
 ## Akun demo
 
@@ -96,3 +140,31 @@ lib/
   widgets/                  # komponen bersama
   screens/                  # layar aplikasi
 ```
+
+## Login dengan Google
+
+Tombol **Masuk dengan Google** sudah ada di halaman masuk. Supaya benar-benar bisa dipakai, buat Client ID gratis dari Google (sekali saja):
+
+1. Buka https://console.cloud.google.com, buat project baru (misal `kasin`).
+2. Menu **APIs & Services → OAuth consent screen**: pilih *External*, isi nama aplikasi KASIN dan email kamu, simpan. Di bagian *Test users*, tambahkan email Gmail yang mau dipakai mencoba.
+3. Menu **APIs & Services → Credentials → Create credentials → OAuth client ID**:
+   - Application type: **Web application**
+   - Authorized JavaScript origins: `http://localhost:5000` dan `https://<username-github>.github.io`
+   - Simpan, lalu salin **Client ID** (berakhiran `.apps.googleusercontent.com`).
+4. Buka `lib/config.dart`, tempel Client ID di `defaultValue: ''`.
+5. Jalankan dengan port tetap supaya cocok dengan origin di langkah 3:
+   ```
+   flutter run -d chrome --web-port 5000
+   ```
+
+Untuk Android (APK), buat juga OAuth client ID jenis **Android** dengan package name `com.example.kasin` (atau sesuai `applicationId` di `android/app/build.gradle`) dan SHA-1 dari `cd android && ./gradlew signingReport`. Client ID web di `config.dart` tetap dipakai sebagai *server client ID*.
+
+Akun Google yang baru pertama kali masuk otomatis dibuatkan akun KASIN dengan email yang sama.
+
+## Jenis kas
+
+Kelas/Kampus, Organisasi, Keluarga, Liburan, Komunitas, Patungan, Pribadi, Arisan, Kos/Kontrakan, RT/RW, Kantor/Tim, Acara/Event, Ibadah/Sosial, Olahraga/Hobi, Tabungan Bersama, Usaha Bersama, dan **Lainnya** (tulis nama jenis sendiri dan pilih ikon).
+
+## Undang anggota
+
+Di detail kas: tombol **Undang**, chip kode di kartu saldo, atau kartu undangan di tab Anggota. Pengelola bisa **Buat kode baru** (kode lama langsung tidak berlaku) dan **Tambah tanpa akun**.

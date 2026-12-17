@@ -5,26 +5,53 @@ import '../models/models.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import '../utils/format.dart';
+import '../utils/responsive.dart';
 import '../widgets/common.dart';
+import '../widgets/decor.dart';
+import '../widgets/motion.dart';
 
 class ActivityPage extends StatelessWidget {
   const ActivityPage({super.key});
 
   @override
   Widget build(BuildContext context) {
-    return DefaultTabController(
-      length: 2,
-      child: Column(children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 8, 0),
-          child: Row(children: [
-            const Expanded(child: Text('Aktivitas', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800))),
-            TextButton(onPressed: () => context.read<AppState>().markAllRead(), child: const Text('Tandai dibaca')),
+    final p = context.pal;
+    final desktop = Screen.isDesktop(context);
+    return Backdrop(
+      child: DefaultTabController(
+        length: 2,
+        child: MaxWidth(
+          maxWidth: 1000,
+          child: Column(children: [
+            Padding(
+              padding: EdgeInsets.fromLTRB(desktop ? 36 : 20, desktop ? 28 : 16, desktop ? 28 : 12, 8),
+              child: PageTitle(
+                'Aktivitas',
+                subtitle: 'Notifikasi dan riwayat semua perubahan kas',
+                trailing: TextButton(onPressed: () => context.read<AppState>().markAllRead(), child: const Text('Tandai dibaca')),
+              ),
+            ),
+            Padding(
+              padding: EdgeInsets.symmetric(horizontal: desktop ? 36 : 20),
+              child: Container(
+                padding: const EdgeInsets.all(4),
+                decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(16), border: Border.all(color: p.line)),
+                child: TabBar(
+                  dividerColor: Colors.transparent,
+                  indicatorSize: TabBarIndicatorSize.tab,
+                  indicator: BoxDecoration(color: p.primary, borderRadius: BorderRadius.circular(12)),
+                  labelColor: p.onPrimary,
+                  unselectedLabelColor: p.muted,
+                  labelStyle: const TextStyle(fontWeight: FontWeight.w800),
+                  tabs: const [Tab(text: 'Notifikasi', height: 40), Tab(text: 'Log audit per kas', height: 40)],
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            const Expanded(child: TabBarView(children: [_NotifList(), AuditList()])),
           ]),
         ),
-        const TabBar(tabs: [Tab(text: 'Notifikasi'), Tab(text: 'Log audit')]),
-        const Expanded(child: TabBarView(children: [_NotifList(), AuditList()])),
-      ]),
+      ),
     );
   }
 }
@@ -32,73 +59,224 @@ class ActivityPage extends StatelessWidget {
 class _NotifList extends StatelessWidget {
   const _NotifList();
 
+  (IconData, Color) _style(String title) {
+    final t = title.toLowerCase();
+    if (t.contains('terlambat') || t.contains('ditolak')) return (Icons.error_rounded, kBad);
+    if (t.contains('jatuh tempo') || t.contains('pengingat')) return (Icons.alarm_rounded, kWarn);
+    if (t.contains('persetujuan') || t.contains('pengajuan') || t.contains('reimburse')) return (Icons.how_to_vote_rounded, kInfo);
+    if (t.contains('diterima') || t.contains('disetujui') || t.contains('tercatat')) return (Icons.check_circle_rounded, kGood);
+    if (t.contains('verifikasi') || t.contains('pembayaran')) return (Icons.payments_rounded, const Color(0xFF0284C7));
+    return (Icons.notifications_rounded, const Color(0xFFD61F69));
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
+    final p = context.pal;
     final list = s.myNotifs;
-    if (list.isEmpty) return const EmptyState(icon: Icons.notifications_none, text: 'Belum ada notifikasi.');
+    final pad = Screen.isDesktop(context) ? 36.0 : 20.0;
+    if (list.isEmpty) return const EmptyState(icon: Icons.notifications_none_rounded, text: 'Belum ada notifikasi.');
     return ListView.separated(
-      padding: const EdgeInsets.symmetric(vertical: 8),
+      padding: EdgeInsets.fromLTRB(pad, 8, pad, 24),
       itemCount: list.length,
-      separatorBuilder: (_, __) => const Divider(height: 1, indent: 72),
+      separatorBuilder: (_, __) => const SizedBox(height: 10),
       itemBuilder: (_, i) {
         final n = list[i];
+        final (icon, color) = _style(n.title);
         final fund = n.fundId == null ? null : s.fundById(n.fundId!);
-        final color = fund == null ? kPrimary : Color(fund.color);
-        return ListTile(
-          tileColor: n.read ? null : fade(kPrimary, 0.05),
-          leading: CircleAvatar(backgroundColor: fade(color, 0.12), child: Icon(_iconFor(n.title), color: color, size: 20)),
-          title: Text(n.title, style: TextStyle(fontWeight: n.read ? FontWeight.w500 : FontWeight.w700)),
-          subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(n.body),
-            const SizedBox(height: 2),
-            Text(fmtDateTime(n.at), style: const TextStyle(fontSize: 11, color: kMuted)),
-          ]),
-          isThreeLine: true,
+        return FadeSlideIn(
+          index: i,
+          child: Panel(
+            color: n.read ? null : p.tint(p.primary),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              IconTile(icon, color: color, size: 42),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(n.title, style: TextStyle(fontWeight: n.read ? FontWeight.w700 : FontWeight.w800)),
+                  const SizedBox(height: 2),
+                  Text(n.body, style: TextStyle(color: p.muted, height: 1.35)),
+                  const SizedBox(height: 6),
+                  Wrap(spacing: 8, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                    if (fund != null) Pill(fund.name, color: Color(fund.color)),
+                    Text(fmtDateTime(n.at), style: TextStyle(fontSize: 11, color: p.muted)),
+                  ]),
+                ]),
+              ),
+              if (!n.read)
+                Container(
+                  width: 9,
+                  height: 9,
+                  margin: const EdgeInsets.only(top: 6, left: 6),
+                  decoration: BoxDecoration(color: p.primary, shape: BoxShape.circle),
+                ),
+            ]),
+          ),
         );
       },
     );
   }
-
-  IconData _iconFor(String title) {
-    final t = title.toLowerCase();
-    if (t.contains('terlambat') || t.contains('ditolak')) return Icons.error_outline;
-    if (t.contains('jatuh tempo') || t.contains('pengingat')) return Icons.alarm;
-    if (t.contains('persetujuan') || t.contains('pengajuan') || t.contains('reimburse')) return Icons.how_to_vote_outlined;
-    if (t.contains('verifikasi') || t.contains('pembayaran')) return Icons.payments_outlined;
-    return Icons.notifications_outlined;
-  }
 }
 
-/// Linimasa log audit. Dipakai juga di halaman detail kas dengan [fundId].
-class AuditList extends StatelessWidget {
+/// Log audit. Tanpa [fundId]: dikelompokkan per kas dengan filter.
+/// Dengan [fundId]: linimasa satu kas (dipakai di halaman detail kas).
+class AuditList extends StatefulWidget {
   final String? fundId;
   const AuditList({super.key, this.fundId});
 
   @override
+  State<AuditList> createState() => _AuditListState();
+}
+
+class _AuditListState extends State<AuditList> {
+  String? _filter;
+
+  @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
-    final list = s.visibleLogs(fundId: fundId);
-    if (list.isEmpty) return const EmptyState(icon: Icons.history, text: 'Belum ada aktivitas.');
-    return ListView.builder(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      itemCount: list.length,
-      itemBuilder: (_, i) {
-        final l = list[i];
-        final fund = s.fundById(l.fundId!);
-        return ListTile(
-          dense: true,
-          leading: Avatar(s.userName(l.userId), radius: 16, color: l.userId == AppState.systemUser ? kMuted : null),
-          title: Text.rich(TextSpan(children: [
-            TextSpan(text: s.userName(l.userId), style: const TextStyle(fontWeight: FontWeight.w700)),
-            TextSpan(text: ' · ${l.action}'),
-          ])),
-          subtitle: Text('${l.detail}\n${fundId == null && fund != null ? '${fund.name} · ' : ''}${fmtDateTime(l.at)}'),
-          isThreeLine: true,
-        );
-      },
+    final p = context.pal;
+    final pad = widget.fundId == null && Screen.isDesktop(context) ? 36.0 : 20.0;
+
+    if (widget.fundId != null) {
+      final list = s.visibleLogs(fundId: widget.fundId);
+      if (list.isEmpty) return const EmptyState(icon: Icons.history_rounded, text: 'Belum ada aktivitas.');
+      return ListView(
+        padding: EdgeInsets.fromLTRB(pad, 12, pad, 24),
+        children: [Panel(child: _Timeline(logs: list))],
+      );
+    }
+
+    final funds = s.myFunds.where((f) => s.visibleLogs(fundId: f.id).isNotEmpty).toList();
+    if (funds.isEmpty) return const EmptyState(icon: Icons.history_rounded, text: 'Belum ada aktivitas.');
+    final selected = funds.where((f) => f.id == _filter).firstOrNull;
+
+    return ListView(
+      padding: EdgeInsets.fromLTRB(pad, 8, pad, 24),
+      children: [
+        SizedBox(
+          height: 40,
+          child: ListView(scrollDirection: Axis.horizontal, children: [
+            _chip(context, 'Semua kas', null, p.primary),
+            for (final f in funds) _chip(context, f.name, f.id, Color(f.color)),
+          ]),
+        ),
+        const SizedBox(height: 14),
+        if (selected != null)
+          FadeSlideIn(child: _FundLogCard(fund: selected, logs: s.visibleLogs(fundId: selected.id)))
+        else
+          for (var i = 0; i < funds.length; i++)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 14),
+              child: FadeSlideIn(
+                index: i,
+                child: _FundLogCard(
+                  fund: funds[i],
+                  logs: s.visibleLogs(fundId: funds[i].id),
+                  limit: 4,
+                  onMore: () => setState(() => _filter = funds[i].id),
+                ),
+              ),
+            ),
+      ],
+    );
+  }
+
+  Widget _chip(BuildContext context, String label, String? id, Color color) {
+    final p = context.pal;
+    final on = _filter == id;
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: ChoiceChip(
+        label: Text(label),
+        selected: on,
+        showCheckmark: false,
+        avatar: id == null ? null : CircleAvatar(radius: 5, backgroundColor: color),
+        selectedColor: p.tint(color),
+        labelStyle: TextStyle(fontWeight: FontWeight.w700, color: on ? color : p.muted),
+        side: BorderSide(color: on ? color : p.line),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        onSelected: (_) => setState(() => _filter = id),
+      ),
     );
   }
 }
 
-String roleSummary(AppState s, Fund f) => s.myRole(f.id)?.label ?? '-';
+class _FundLogCard extends StatelessWidget {
+  final Fund fund;
+  final List<AuditLog> logs;
+  final int? limit;
+  final VoidCallback? onMore;
+  const _FundLogCard({required this.fund, required this.logs, this.limit, this.onMore});
+
+  @override
+  Widget build(BuildContext context) {
+    final color = Color(fund.color);
+    final shown = limit == null ? logs : logs.take(limit!).toList();
+    return Panel(
+      padding: EdgeInsets.zero,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Container(
+          padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
+          decoration: BoxDecoration(gradient: LinearGradient(colors: [color, shiftHue(color, 28, lighten: 0.04)])),
+          child: Row(children: [
+            const Icon(Icons.history_rounded, color: Colors.white, size: 18),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(fund.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
+            ),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+              decoration: BoxDecoration(color: Colors.white.withAlpha(46), borderRadius: BorderRadius.circular(20)),
+              child: Text('${logs.length} aktivitas', style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w700)),
+            ),
+            if (onMore != null && logs.length > (limit ?? 0))
+              TextButton(
+                onPressed: onMore,
+                style: TextButton.styleFrom(foregroundColor: Colors.white),
+                child: const Text('Lihat semua', style: TextStyle(fontWeight: FontWeight.w700)),
+              ),
+          ]),
+        ),
+        Padding(padding: const EdgeInsets.fromLTRB(16, 14, 16, 2), child: _Timeline(logs: shown)),
+      ]),
+    );
+  }
+}
+
+class _Timeline extends StatelessWidget {
+  final List<AuditLog> logs;
+  const _Timeline({required this.logs});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.read<AppState>();
+    final p = context.pal;
+    return Column(children: [
+      for (var i = 0; i < logs.length; i++)
+        IntrinsicHeight(
+          child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Column(children: [
+              Avatar(s.userName(logs[i].userId), radius: 16, color: logs[i].userId == AppState.systemUser ? p.muted : null),
+              if (i < logs.length - 1) Expanded(child: Container(width: 2, margin: const EdgeInsets.symmetric(vertical: 2), color: p.line)),
+            ]),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: 14),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text.rich(TextSpan(children: [
+                    TextSpan(text: s.userName(logs[i].userId), style: const TextStyle(fontWeight: FontWeight.w800)),
+                    TextSpan(text: ' · ${logs[i].action}'),
+                  ])),
+                  const SizedBox(height: 2),
+                  Text(logs[i].detail, style: TextStyle(color: p.muted, height: 1.35)),
+                  const SizedBox(height: 2),
+                  Text(fmtDateTime(logs[i].at), style: TextStyle(color: p.muted, fontSize: 11)),
+                ]),
+              ),
+            ),
+          ]),
+        ),
+    ]);
+  }
+}

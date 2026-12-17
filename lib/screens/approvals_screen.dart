@@ -31,7 +31,7 @@ class ApprovalsScreen extends StatelessWidget {
             padding: const EdgeInsets.all(16),
             children: [
               Panel(
-                color: fade(kPrimary, 0.06),
+                color: context.pal.soft,
                 child: Text('Aturan ${fund.name}: pengeluaran di atas ${rp(fund.approvalThreshold)} wajib disetujui '
                     '(${fund.quorum.label.toLowerCase()}). Pengaju tidak bisa menyetujui pengajuannya sendiri, '
                     'dan pengajuan kedaluwarsa setelah 3 hari.'),
@@ -75,7 +75,7 @@ class RequestCard extends StatelessWidget {
             child: Wrap(spacing: 6, runSpacing: 4, children: [
               Pill(r.status.label, color: reqColor(r.status)),
               if (r.isReimburse) const Pill('Reimburse', color: Color(0xFF7C3AED)),
-              Pill(r.category, color: kMuted),
+              Pill(r.category, color: context.pal.muted),
             ]),
           ),
           Text(rp(r.amount), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
@@ -84,9 +84,9 @@ class RequestCard extends StatelessWidget {
         Text(r.reason, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15)),
         const SizedBox(height: 4),
         Text('Diajukan ${s.memberName(r.requesterId)}${mine ? ' (kamu)' : ''} · ${fmtDateTime(r.createdAt)}',
-            style: const TextStyle(color: kMuted, fontSize: 12)),
+            style: TextStyle(color: context.pal.muted, fontSize: 12)),
         if (r.status == ReqStatus.pending)
-          Text('Batas keputusan ${fmtDateTime(r.deadline)}', style: const TextStyle(color: kMuted, fontSize: 12)),
+          Text('Batas keputusan ${fmtDateTime(r.deadline)}', style: TextStyle(color: context.pal.muted, fontSize: 12)),
         if (r.proofPath != null) ...[const SizedBox(height: 8), ProofThumb(r.proofPath, size: 80)],
         const Divider(height: 24),
         Text('Persetujuan $got dari $needed yang dibutuhkan', style: const TextStyle(fontWeight: FontWeight.w600)),
@@ -100,7 +100,7 @@ class RequestCard extends StatelessWidget {
                 Icon(
                   vote == null ? Icons.radio_button_unchecked : (vote.approve ? Icons.check_circle : Icons.cancel),
                   size: 18,
-                  color: vote == null ? kMuted : (vote.approve ? kGood : kBad),
+                  color: vote == null ? context.pal.muted : (vote.approve ? kGood : kBad),
                 ),
                 const SizedBox(width: 8),
                 Expanded(
@@ -138,9 +138,9 @@ class RequestCard extends StatelessWidget {
             ),
           ]),
         ] else if (r.status == ReqStatus.pending && mine)
-          const Padding(
-            padding: EdgeInsets.only(top: 8),
-            child: Text('Menunggu keputusan penyetuju lain.', style: TextStyle(color: kMuted, fontSize: 12)),
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text('Menunggu keputusan penyetuju lain.', style: TextStyle(color: context.pal.muted, fontSize: 12)),
           ),
       ]),
     );
