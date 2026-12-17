@@ -238,15 +238,28 @@ class Cloud {
     });
   }
 
+  /// Hapus kas permanen beserta kode undangannya (hanya pembuat kas, lihat rules).
+  Future<void> deleteFund(String id, String inviteCode) async {
+    try {
+      await _fs.collection('invites').doc(inviteCode.toUpperCase()).delete();
+    } catch (_) {}
+    await _funds.doc(id).delete();
+  }
+
   // ---------------------------------------------------------------- realtime
 
   final List<StreamSubscription<dynamic>> _subs = [];
 
-  void startRealtime({required void Function(String fundId) onDoc, required void Function(Map<String, dynamic> notif) onNotif}) {
+  void startRealtime({required void Function(String fundId) onDoc, required void Function(Map<String, dynamic> notif) onNotif, void Function(String fundId)? onRemoved}) {
     final me = uid;
     if (_subs.isNotEmpty || me == null) return;
     _subs.add(_funds.where('member_ids', arrayContains: me).snapshots().listen((snap) {
       for (final ch in snap.docChanges) {
+        if (ch.type == DocumentChangeType.removed) {
+          // kas dihapus pemiliknya (atau kita bukan anggota lagi)
+          onRemoved?.call(ch.doc.id);
+          continue;
+        }
         if (ch.doc.metadata.hasPendingWrites) continue;
         onDoc(ch.doc.id);
       }

@@ -113,7 +113,8 @@ class PayAccountsEditor extends StatelessWidget {
         const Expanded(child: Text('Rekening & e-wallet tujuan bayar', style: TextStyle(fontWeight: FontWeight.w800))),
       ]),
       const SizedBox(height: 4),
-      Text('Bisa lebih dari satu, misalnya BCA, DANA, dan GoPay. Anggota tinggal pilih dan salin nomornya.',
+      Text('Bisa lebih dari satu, misalnya BCA, DANA, dan GoPay. Anggota tinggal pilih dan salin nomornya. '
+          'Kas tunai/cash saja? Lewati bagian ini, pembayaran tunai selalu tersedia.',
           style: TextStyle(color: p.muted, fontSize: 12.5)),
       const SizedBox(height: 10),
       for (final (i, a) in accounts.indexed)
@@ -197,11 +198,19 @@ class _AccountFormState extends State<_AccountForm> {
   final _otherName = TextEditingController();
   final _number = TextEditingController();
   final _holder = TextEditingController();
+  bool _cash = false;
+  String? _error; // pesan salah tampil di dalam form (bukan di belakang lembar ini)
+
+  static bool _looksCash(String s) => RegExp(r'cash|tunai|uang', caseSensitive: false).hasMatch(s);
 
   void _save() {
     final provider = _other ? _otherName.text.trim() : _provider;
-    if (provider.isEmpty) return toast(context, 'Tulis nama bank atau e-wallet.');
-    if (_number.text.trim().length < 5) return toast(context, 'Nomor rekening / HP terlalu pendek.');
+    if (_cash || _looksCash(provider)) {
+      setState(() => _cash = true);
+      return;
+    }
+    if (provider.isEmpty) return setState(() => _error = 'Tulis nama bank atau e-wallet.');
+    if (_number.text.trim().length < 5) return setState(() => _error = 'Nomor rekening / HP terlalu pendek (minimal 5 angka).');
     Navigator.pop(context, PayAccount(provider: provider, number: _number.text.trim(), holder: _holder.text.trim()));
   }
 
@@ -219,6 +228,8 @@ class _AccountFormState extends State<_AccountForm> {
             onSelected: (_) => setState(() {
               _provider = it;
               _other = false;
+              _cash = false;
+              _error = null;
             }),
           ),
       ]),
@@ -237,14 +248,57 @@ class _AccountFormState extends State<_AccountForm> {
           const SizedBox(height: 14),
           _chips('Bank', _banks),
           _chips('E-wallet', _wallets),
-          Wrap(children: [
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            ChoiceChip(
+              avatar: const Icon(Icons.payments_rounded, size: 18),
+              label: const Text('Tunai / cash saja'),
+              selected: _cash,
+              onSelected: (_) => setState(() {
+                _cash = true;
+                _other = false;
+                _error = null;
+              }),
+            ),
             ChoiceChip(
               avatar: const Icon(Icons.more_horiz_rounded, size: 18),
               label: const Text('Lainnya'),
               selected: _other,
-              onSelected: (_) => setState(() => _other = true),
+              onSelected: (_) => setState(() {
+                _other = true;
+                _cash = false;
+                _error = null;
+              }),
             ),
           ]),
+          if (_cash) ...[
+            const SizedBox(height: 14),
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: fade(kGood, .1),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: fade(kGood, .4)),
+              ),
+              child: const Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Icon(Icons.check_circle_rounded, color: kGood),
+                SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Tunai sudah otomatis tersedia, tidak perlu ditambahkan. '
+                    'Kalau kasnya cash saja, biarkan daftar rekening kosong. Anggota tetap bisa memilih "Bayar tunai", lalu kamu tinggal konfirmasi.',
+                    style: TextStyle(fontWeight: FontWeight.w600, height: 1.35),
+                  ),
+                ),
+              ]),
+            ),
+            const SizedBox(height: 14),
+            FilledButton.icon(
+              style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(54), backgroundColor: kGood),
+              onPressed: () => Navigator.pop(context),
+              icon: const Icon(Icons.thumb_up_alt_rounded),
+              label: const Text('Oke, mengerti', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15.5)),
+            ),
+          ] else ...[
           if (_other) ...[
             const SizedBox(height: 10),
             TextField(controller: _otherName, decoration: fieldDeco(context, 'Nama bank / e-wallet', hint: 'Contoh: Bank Jatim, Flip')),
@@ -263,6 +317,14 @@ class _AccountFormState extends State<_AccountForm> {
             textCapitalization: TextCapitalization.words,
             decoration: fieldDeco(context, 'Atas nama', hint: 'Contoh: Rina Lestari', prefixIcon: const Icon(Icons.person_outline_rounded)),
           ),
+          if (_error != null) ...[
+            const SizedBox(height: 12),
+            Row(children: [
+              const Icon(Icons.error_rounded, color: kBad, size: 20),
+              const SizedBox(width: 8),
+              Expanded(child: Text(_error!, style: const TextStyle(color: kBad, fontWeight: FontWeight.w700))),
+            ]),
+          ],
           const SizedBox(height: 18),
           FilledButton.icon(
             style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(54)),
@@ -270,6 +332,7 @@ class _AccountFormState extends State<_AccountForm> {
             icon: const Icon(Icons.check_rounded),
             label: const Text('Simpan', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15.5)),
           ),
+          ],
         ]),
       ),
     );

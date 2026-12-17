@@ -28,6 +28,8 @@ service cloud.firestore {
           && uid() in request.resource.data.member_ids
           && get(/databases/$(database)/documents/invites/$(request.resource.data.last_join_code)).data.fundId == fid)
       );
+      // hapus kas permanen: hanya pembuat kas (anggota pertama)
+      allow delete: if signedIn() && resource.data.member_ids[0] == uid();
     }
 
     // Kode undangan → id kas. Hanya bisa dibaca kalau tahu kodenya (tidak bisa didaftar).

@@ -513,6 +513,11 @@ class AppState extends ChangeNotifier {
 
   void _startRealtime() {
     Cloud.instance.startRealtime(
+      onRemoved: (fid) {
+        if (fundById(fid) == null) return;
+        _dropFundLocal(fid);
+        notifyListeners();
+      },
       onDoc: _onRemoteDoc,
       onNotif: (j) {
         final n = AppNotif.fromJson(j);
@@ -1170,6 +1175,46 @@ class AppState extends ChangeNotifier {
     _log(fundId, currentUserId!, 'Mengarsipkan kas', 'Saldo akhir ${rp(balance(fundId))}');
     _commit();
     return const OpResult.done('Kas diarsipkan.');
+  }
+
+  /// Buang semua data satu kas dari memori (dipakai setelah kas dihapus).
+  void _dropFundLocal(String fid) {
+    funds.removeWhere((f) => f.id == fid);
+    memberships.removeWhere((m) => m.fundId == fid);
+    plans.removeWhere((p) => p.fundId == fid);
+    bills.removeWhere((b) => b.fundId == fid);
+    payments.removeWhere((p) => p.fundId == fid);
+    txns.removeWhere((t) => t.fundId == fid);
+    requests.removeWhere((r) => r.fundId == fid);
+    logs.removeWhere((l) => l.fundId == fid);
+    notifs.removeWhere((n) => n.fundId == fid);
+    _base.remove(fid);
+    _ver.remove(fid);
+  }
+
+  /// Hapus kas PERMANEN: semua anggota, tagihan, transaksi, dan riwayatnya hilang
+  /// dari semua perangkat. Hanya pemilik. Tidak bisa dibatalkan.
+  Future<OpResult> deleteFund(String fundId) async {
+    final f = fundById(fundId);
+    if (f == null) return const OpResult.fail('Kas tidak ditemukan.');
+    if (!isOwner(fundId)) return const OpResult.fail('Hanya pemilik yang bisa menghapus kas.');
+    final name = f.name;
+    if (cloud) {
+      try {
+        await _sync;
+        await Cloud.instance.deleteFund(fundId, f.inviteCode);
+      } catch (e) {
+        final denied = e.toString().contains('permission');
+        return OpResult.fail(denied
+            ? 'Server menolak penghapusan. Perbarui Rules Firestore dulu (salin isi firebase/firestore.rules ke Firebase console lalu Publish), atau hanya pembuat kas yang bisa menghapus.'
+            : 'Gagal menghapus kas, periksa internet lalu coba lagi. ($e)');
+      }
+    }
+    _dropFundLocal(fundId);
+    _refresh();
+    notifyListeners();
+    await _save();
+    return OpResult.done('Kas "$name" sudah dihapus.');
   }
 
   /// Membuat kode undangan baru. Kode lama langsung tidak berlaku lagi.

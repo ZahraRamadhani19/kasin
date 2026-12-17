@@ -237,6 +237,42 @@ class _FundSettingsScreenState extends State<FundSettingsScreen> {
               if (r.ok) Navigator.of(context).popUntil((route) => route.isFirst);
             },
           ),
+          if (s.isOwner(widget.fundId)) ...[
+            const SizedBox(height: 10),
+            FilledButton.icon(
+              style: FilledButton.styleFrom(backgroundColor: kBad),
+              icon: const Icon(Icons.delete_forever_rounded),
+              label: const Text('Hapus kas permanen'),
+              onPressed: () async {
+                final f = s.fundById(widget.fundId)!;
+                final typed = await askText(context,
+                    title: 'Hapus "${f.name}" selamanya?',
+                    hint: 'Ketik HAPUS untuk konfirmasi',
+                    ok: 'Hapus permanen');
+                if (typed == null || !context.mounted) return;
+                if (typed.trim().toUpperCase() != 'HAPUS') {
+                  toast(context, 'Batal: ketik HAPUS (huruf besar/kecil sama saja) untuk menghapus.');
+                  return;
+                }
+                // Tutup halaman kas dulu supaya layar ini tidak dibangun ulang tanpa data kasnya.
+                final messenger = ScaffoldMessenger.of(context);
+                Navigator.of(context).popUntil((route) => route.isFirst);
+                await Future<void>.delayed(const Duration(milliseconds: 450));
+                final r = await s.deleteFund(widget.fundId);
+                messenger
+                  ..hideCurrentSnackBar()
+                  ..showSnackBar(SnackBar(
+                    content: Text(r.message),
+                    backgroundColor: r.ok ? const Color(0xFF2A0A1E) : kBad,
+                    behavior: SnackBarBehavior.floating,
+                  ));
+              },
+            ),
+            const SizedBox(height: 6),
+            Text('Semua anggota, tagihan, transaksi, dan riwayat kas ini hilang dari semua perangkat dan TIDAK bisa dikembalikan. '
+                'Unduh cadangan dulu di menu Laporan kalau masih perlu datanya.',
+                style: TextStyle(color: context.pal.muted, fontSize: 12)),
+          ],
         ],
       ),
     );
