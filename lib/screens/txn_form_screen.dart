@@ -7,7 +7,7 @@ import '../theme.dart';
 import '../utils/format.dart';
 import '../widgets/common.dart';
 
-enum TxnFormKind { income, expense, reimburse }
+enum TxnFormKind { income, expense, reimburse, advance }
 
 class TxnFormScreen extends StatefulWidget {
   final String fundId;
@@ -42,6 +42,7 @@ class _TxnFormScreenState extends State<TxnFormScreen> {
       TxnFormKind.income => 'Catat pemasukan',
       TxnFormKind.expense => 'Catat pengeluaran',
       TxnFormKind.reimburse => 'Ajukan reimburse',
+      TxnFormKind.advance => 'Minta dana dulu',
     };
 
     return Scaffold(
@@ -58,6 +59,20 @@ class _TxnFormScreenState extends State<TxnFormScreen> {
                   'Setelah penyetuju menyetujui, bendahara mengganti uangmu dan transaksinya tercatat.'),
             ),
           if (kind == TxnFormKind.reimburse) const SizedBox(height: 16),
+          if (kind == TxnFormKind.advance) ...[
+            Panel(
+              color: fade(const Color(0xFFF97316), 0.10),
+              child: const Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Icon(Icons.payments_rounded, color: Color(0xFFF97316)),
+                SizedBox(width: 12),
+                Expanded(
+                  child: Text('Pakai ini kalau kamu BELUM belanja dan butuh uang dulu. Setelah disetujui, bendahara memberi uangnya. '
+                      'Sesudah belanja, laporkan nota dan kembalikan sisanya lewat menu Persetujuan.'),
+                ),
+              ]),
+            ),
+            const SizedBox(height: 16),
+          ],
           MoneyField(
             controller: _amount,
             label: 'Nominal',
@@ -80,9 +95,9 @@ class _TxnFormScreenState extends State<TxnFormScreen> {
           TextField(
             controller: _note,
             maxLines: 2,
-            decoration: fieldDeco(context, kind == TxnFormKind.income ? 'Keterangan (opsional)' : 'Keterangan / untuk apa'),
+            decoration: fieldDeco(context, kind == TxnFormKind.income ? 'Keterangan (opsional)' : (kind == TxnFormKind.advance ? 'Mau dipakai untuk apa?' : 'Keterangan / untuk apa')),
           ),
-          if (kind != TxnFormKind.reimburse) ...[
+          if (kind != TxnFormKind.reimburse && kind != TxnFormKind.advance) ...[
             const SizedBox(height: 12),
             ListTile(
               contentPadding: EdgeInsets.zero,
@@ -101,8 +116,9 @@ class _TxnFormScreenState extends State<TxnFormScreen> {
               },
             ),
           ],
-          const SizedBox(height: 12),
-          ProofPicker(
+          if (kind != TxnFormKind.advance) const SizedBox(height: 12),
+          if (kind != TxnFormKind.advance)
+            ProofPicker(
             path: _proof,
             label: kind == TxnFormKind.income ? 'Bukti (opsional)' : 'Foto nota / bukti${kind == TxnFormKind.reimburse ? ' (wajib)' : ''}',
             onChanged: (p) => setState(() => _proof = p),
@@ -129,11 +145,12 @@ class _TxnFormScreenState extends State<TxnFormScreen> {
                     fundId: widget.fundId, amount: amount, category: _category!, date: _date, note: _note.text, proofPath: _proof),
                 TxnFormKind.reimburse => s.requestReimburse(
                     fundId: widget.fundId, amount: amount, category: _category!, note: _note.text, proofPath: _proof),
+                TxnFormKind.advance => s.requestAdvance(fundId: widget.fundId, amount: amount, category: _category!, note: _note.text),
               };
               showResult(context, r);
               if (r.ok) Navigator.pop(context);
             },
-            child: Text(needsApproval || kind == TxnFormKind.reimburse ? 'Ajukan persetujuan' : 'Simpan'),
+            child: Text(needsApproval || kind == TxnFormKind.reimburse || kind == TxnFormKind.advance ? 'Ajukan persetujuan' : 'Simpan'),
           ),
         ],
       ),

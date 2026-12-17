@@ -13,6 +13,7 @@ import '../widgets/money_art.dart';
 import '../widgets/motion.dart';
 import 'activity_screen.dart';
 import 'approvals_screen.dart';
+import 'cash_checklist_screen.dart';
 import 'compliance_screen.dart';
 import 'fund_settings_screen.dart';
 import 'pay_screen.dart';
@@ -278,6 +279,9 @@ class _Header extends StatelessWidget {
         _Action(Icons.how_to_vote_rounded, 'Persetujuan', kInfo, () => go(ApprovalsScreen(fundId: fund.id)), badge: s.decisionCount(fund.id)),
       if (manage && fund.mode != FundMode.bebas && !personal)
         _Action(Icons.grid_view_rounded, 'Kepatuhan', const Color(0xFF0284C7), () => go(ComplianceScreen(fundId: fund.id))),
+      if (manage && fund.mode != FundMode.bebas && !personal)
+        _Action(Icons.checklist_rounded, 'Absen bayar', const Color(0xFF16A34A), () => go(CashChecklistScreen(fundId: fund.id))),
+      if (!personal) _Action(Icons.payments_rounded, 'Minta dana', const Color(0xFFF97316), () => go(TxnFormScreen(fundId: fund.id, kind: TxnFormKind.advance))),
       if (!manage && !personal) _Action(Icons.receipt_long_rounded, 'Reimburse', const Color(0xFF059669), () => go(TxnFormScreen(fundId: fund.id, kind: TxnFormKind.reimburse))),
       if (!personal) _Action(Icons.auto_awesome_rounded, 'Rapor', const Color(0xFFF97316), () => go(RaporScreen(fundId: fund.id))),
       if (!manage && !personal && !approve)
@@ -349,7 +353,7 @@ FadeSlideIn(child: HeroCard(
         )),
         const SizedBox(height: 14),
         LayoutBuilder(builder: (context, c) {
-          final shown = actions.take(8).toList();
+          final shown = actions.take(12).toList();
           final cols = c.maxWidth < 300 ? 3 : (c.maxWidth >= 600 ? shown.length.clamp(4, 6) : 4);
           final w = (c.maxWidth - (cols - 1) * 10) / cols;
           return Wrap(spacing: 10, runSpacing: 10, children: [
@@ -455,6 +459,8 @@ String sourceLabel(String source) => switch (source) {
       'reimburse' => 'Reimburse anggota',
       'koreksi' => 'Transaksi koreksi',
       'saldo_awal' => 'Saldo awal (sebelum pakai KASIN)',
+      'advance' => 'Dana di muka',
+      'advance_return' => 'Sisa dana di muka dikembalikan',
       _ => 'Pemasukan lain',
     };
 

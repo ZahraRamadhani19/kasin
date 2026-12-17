@@ -958,6 +958,19 @@ class MyBillsPage extends StatelessWidget {
                   ),
                 ),
               ]),
+              const SizedBox(height: 6),
+              TextButton.icon(
+                style: TextButton.styleFrom(foregroundColor: color),
+                onPressed: () => showModalBottomSheet(
+                  context: context,
+                  showDragHandle: true,
+                  isScrollControlled: true,
+                  backgroundColor: p.surface,
+                  builder: (_) => CashHandoverSheet(fundId: fundId, bills: list),
+                ),
+                icon: const Icon(Icons.payments_rounded),
+                label: const Text('Sudah kasih uang tunai ke bendahara', style: TextStyle(fontWeight: FontWeight.w800)),
+              ),
             ]),
           ),
         ]),
@@ -982,7 +995,15 @@ class MyBillsPage extends StatelessWidget {
             title: Text('${s.fundById(b.fundId)!.name} · ${b.period}',
                 maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600)),
             subtitle: Text(b.status == BillStatus.waived ? 'Dibebaskan: ${b.waiveReason ?? '-'}' : rp(b.amount), style: TextStyle(color: p.muted)),
-            trailing: BillPill(b.status),
+            trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+              BillPill(b.status),
+              if (b.status == BillStatus.paid && b.paymentId != null && s.paymentById(b.paymentId!) != null)
+                IconButton(
+                  tooltip: 'Kuitansi',
+                  icon: const Icon(Icons.receipt_rounded),
+                  onPressed: () => showReceipt(context, s.paymentById(b.paymentId!)!),
+                ),
+            ]),
           ),
       ]),
     );
@@ -1037,6 +1058,116 @@ class MyBillsPage extends StatelessWidget {
             ]),
           ),
         ],
+      ),
+    );
+  }
+}
+
+
+/// Kuitansi digital: bisa disalin atau dibagikan ke WhatsApp.
+void showReceipt(BuildContext context, Payment payment) {
+  final s = context.read<AppState>();
+  final p = context.pal;
+  final text = s.receiptText(payment);
+  final fund = s.fundById(payment.fundId)!;
+  final color = Color(fund.color);
+  showModalBottomSheet(
+    context: context,
+    showDragHandle: true,
+    isScrollControlled: true,
+    backgroundColor: p.surface,
+    builder: (ctx) => SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          HeroCard(
+            color: color,
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Row(children: [
+                Icon(Icons.verified_rounded, color: Colors.white),
+                SizedBox(width: 8),
+                Text('KUITANSI LUNAS', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, letterSpacing: 1.5)),
+              ]),
+              const SizedBox(height: 12),
+              Text(text.split('\n').skip(1).join('\n'),
+                  style: const TextStyle(color: Colors.white, height: 1.5, fontWeight: FontWeight.w600)),
+            ]),
+          ),
+          const SizedBox(height: 14),
+          Row(children: [
+            Expanded(
+              child: OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+                onPressed: () => copyText(ctx, text, 'Kuitansi disalin.'),
+                icon: const Icon(Icons.copy_rounded),
+                label: const Text('Salin'),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: FilledButton.icon(
+                style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48), backgroundColor: const Color(0xFF16A34A)),
+                onPressed: () => openWhatsApp(ctx, text),
+                icon: const Icon(Icons.share_rounded),
+                label: const Text('WhatsApp'),
+              ),
+            ),
+          ]),
+        ]),
+      ),
+    ),
+  );
+}
+
+/// Anggota menandai sudah menyerahkan uang tunai; bendahara tinggal mengonfirmasi.
+class CashHandoverSheet extends StatefulWidget {
+  final String fundId;
+  final List<Bill> bills;
+  const CashHandoverSheet({super.key, required this.fundId, required this.bills});
+
+  @override
+  State<CashHandoverSheet> createState() => _CashHandoverSheetState();
+}
+
+class _CashHandoverSheetState extends State<CashHandoverSheet> {
+  late final Set<String> _picked = {if (widget.bills.isNotEmpty) widget.bills.first.id};
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.read<AppState>();
+    final p = context.pal;
+    final total = widget.bills.where((b) => _picked.contains(b.id)).fold(0, (a, b) => a + b.amount);
+    return SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          const Text('Bayar tunai 💵', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900)),
+          const SizedBox(height: 4),
+          Text('Pilih tagihan yang uangnya sudah kamu serahkan. Bendahara akan mengonfirmasi setelah menerima uangnya.',
+              style: TextStyle(color: p.muted, height: 1.4)),
+          const SizedBox(height: 10),
+          for (final b in widget.bills)
+            CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              value: _picked.contains(b.id),
+              onChanged: (v) => setState(() => v == true ? _picked.add(b.id) : _picked.remove(b.id)),
+              title: Text(b.period, style: const TextStyle(fontWeight: FontWeight.w700)),
+              subtitle: Text('${rp(b.amount)} · jatuh tempo ${fmtDate(b.due)}'),
+            ),
+          const SizedBox(height: 10),
+          FilledButton.icon(
+            style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(54)),
+            onPressed: _picked.isEmpty
+                ? null
+                : () {
+                    final r = s.submitPayment(fundId: widget.fundId, billIds: _picked.toList(), method: PayMethod.tunai, note: 'Diserahkan tunai');
+                    Navigator.pop(context);
+                    showResult(context, r);
+                  },
+            icon: const Icon(Icons.check_circle_rounded),
+            label: Text(_picked.isEmpty ? 'Pilih tagihan dulu' : 'Tandai sudah bayar · ${rp(total)}', style: const TextStyle(fontWeight: FontWeight.w800)),
+          ),
+        ]),
       ),
     );
   }

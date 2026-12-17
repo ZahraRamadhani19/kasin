@@ -283,6 +283,27 @@ class AppState extends ChangeNotifier {
   void _refresh() {
     _generateBills();
     final now = DateTime.now();
+    // pengingat: tunai belum dikonfirmasi 2 hari
+    for (final p in payments) {
+      if (p.status == PayStatus.pending && p.method == PayMethod.tunai && !p.reminded && now.difference(p.createdAt).inDays >= 2) {
+        p.reminded = true;
+        final f = fundById(p.fundId);
+        if (f != null) {
+          _notify(_managerUserIds(p.fundId), p.fundId, 'Uang tunai belum dikonfirmasi',
+              '${memberName(p.membershipId)} sudah menandai bayar tunai ${rp(p.amount)} di ${f.name} 2 hari lalu. Sudah terima uangnya?');
+        }
+      }
+    }
+    // pengingat: dana di muka belum dilaporkan 3 hari
+    for (final r in requests) {
+      if (!r.isAdvance || r.status != ReqStatus.approved || r.reportedAt != null || r.reminded) continue;
+      final given = r.approvals.isEmpty ? r.createdAt : r.approvals.last.at;
+      if (now.difference(given).inDays < 3) continue;
+      r.reminded = true;
+      final req = membershipById(r.requesterId);
+      final ids = <String>{..._managerUserIds(r.fundId), if (req?.userId != null) req!.userId!};
+      _notify(ids, r.fundId, 'Nota belum dilaporkan', 'Dana ${rp(r.amount)} untuk "${r.reason}" belum dilaporkan notanya.');
+    }
     for (final r in requests) {
       if (r.status == ReqStatus.pending && now.isAfter(r.deadline)) {
         r.status = ReqStatus.expired;
@@ -973,6 +994,82 @@ class AppState extends ChangeNotifier {
     return OpResult.done('Pembayaran ${m.displayName} ${rp(amount)} tercatat lunas.');
   }
 
+  /// Terima banyak pembayaran sekaligus (misal semua uang tunai setelah kelas).
+  OpResult verifyMany(List<String> paymentIds) {
+    var n = 0;
+    var total = 0;
+    for (final id in paymentIds) {
+      final p = paymentById(id);
+      if (p == null || p.status != PayStatus.pending || !canManage(p.fundId)) continue;
+      final m = membershipById(p.membershipId)!;
+      final fund = fundById(p.fundId)!;
+      _approvePayment(p, currentUserId!);
+      _log(p.fundId, currentUserId!, 'Memverifikasi pembayaran', '${m.displayName} · ${rp(p.amount)}');
+      if (m.userId != null) _notify([m.userId!], p.fundId, 'Pembayaran diterima', '${rp(p.amount)} di ${fund.name} sudah diterima. Terima kasih!');
+      n++;
+      total += p.amount;
+    }
+    if (n == 0) return const OpResult.fail('Tidak ada pembayaran yang bisa diterima.');
+    _commit();
+    return OpResult.done('$n pembayaran diterima · ${rp(total)}');
+  }
+
+  /// Absen bayar: bendahara mencentang banyak anggota sekaligus.
+  /// [periods] berisi membershipId → jumlah tagihan tertua yang dilunasi.
+  OpResult recordCashBatch(String fundId, Map<String, int> periods) {
+    if (!canManage(fundId)) return const OpResult.fail('Hanya pengelola kas yang bisa mencatat pembayaran tunai.');
+    var n = 0;
+    var total = 0;
+    for (final e in periods.entries) {
+      if (e.value <= 0) continue;
+      final open = openBillsOfMember(e.key).where((b) => b.status != BillStatus.pending).toList()
+        ..sort((a, b) => a.due.compareTo(b.due));
+      final pick = open.take(e.value).toList();
+      if (pick.isEmpty) continue;
+      final amount = pick.fold(0, (s, b) => s + b.amount);
+      final p = Payment(
+        id: newId(),
+        fundId: fundId,
+        membershipId: e.key,
+        amount: amount,
+        method: PayMethod.tunai,
+        billIds: pick.map((b) => b.id).toList(),
+        note: 'Absen bayar',
+        createdAt: DateTime.now(),
+      );
+      payments.add(p);
+      _approvePayment(p, currentUserId!);
+      final m = membershipById(e.key)!;
+      _log(fundId, currentUserId!, 'Mencatat pembayaran tunai (absen bayar)', '${m.displayName} · ${rp(amount)} · ${pick.map((b) => b.period).join(', ')}');
+      if (m.userId != null && m.userId != currentUserId) {
+        _notify([m.userId!], fundId, 'Pembayaran tercatat', 'Pembayaran tunai ${rp(amount)} sudah dicatat lunas oleh bendahara.');
+      }
+      n++;
+      total += amount;
+    }
+    if (n == 0) return const OpResult.fail('Belum ada anggota yang dicentang.');
+    _commit();
+    return OpResult.done('$n anggota tercatat lunas · ${rp(total)}');
+  }
+
+  /// Teks kuitansi digital untuk pembayaran yang sudah diterima.
+  String receiptText(Payment p) {
+    final fund = fundById(p.fundId)!;
+    final periods = p.billIds.map(billById).whereType<Bill>().map((b) => b.period).join(', ');
+    final no = 'KSN-${(p.id.length > 6 ? p.id.substring(p.id.length - 6) : p.id).toUpperCase()}';
+    final by = p.verifiedBy == null ? '-' : userName(p.verifiedBy!);
+    return '🧾 KUITANSI KAS\n'
+        'No: $no\n'
+        'Kas: ${fund.name}\n'
+        'Dari: ${memberName(p.membershipId)}\n'
+        'Jumlah: ${rp(p.amount)}\n'
+        '${periods.isEmpty ? '' : 'Untuk: $periods\n'}'
+        'Metode: ${p.method.label}\n'
+        'Tanggal: ${fmtDate(p.createdAt)}\n'
+        'Diterima oleh: $by\n\n'
+        'Tercatat di aplikasi KASIN ✅';
+  }
+
   OpResult verifyPayment(String paymentId, bool approve, {String reason = ''}) {
     final p = paymentById(paymentId)!;
     if (!canManage(p.fundId)) return const OpResult.fail('Hanya bendahara atau pemilik yang bisa memverifikasi.');
@@ -1076,6 +1173,7 @@ class AppState extends ChangeNotifier {
     required String reason,
     String? proofPath,
     bool reimburse = false,
+    bool advance = false,
     DateTime? at,
   }) {
     final when = at ?? DateTime.now();
@@ -1088,6 +1186,7 @@ class AppState extends ChangeNotifier {
       reason: reason.trim(),
       proofPath: proofPath,
       isReimburse: reimburse,
+      isAdvance: advance,
       createdAt: when,
       deadline: when.add(const Duration(days: 3)),
     );
@@ -1158,11 +1257,13 @@ class AppState extends ChangeNotifier {
       fundId: r.fundId,
       dir: TxnDir.keluar,
       amount: r.amount,
-      source: r.isReimburse ? 'reimburse' : 'expense',
+      source: r.isReimburse ? 'reimburse' : (r.isAdvance ? 'advance' : 'expense'),
       sourceId: r.id,
       category: r.category,
       date: when,
-      note: r.isReimburse ? 'Reimburse ke $requester: ${r.reason}' : r.reason,
+      note: r.isReimburse
+          ? 'Reimburse ke $requester: ${r.reason}'
+          : (r.isAdvance ? 'Dana di muka ke $requester: ${r.reason}' : r.reason),
       proofPath: r.proofPath,
       createdBy: by,
       createdAt: when,
@@ -1170,6 +1271,87 @@ class AppState extends ChangeNotifier {
     txns.add(t);
     r.txnId = t.id;
   }
+
+  /// "Minta dana dulu": anggota minta uang sebelum belanja, nota menyusul.
+  OpResult requestAdvance({required String fundId, required int amount, required String category, required String note}) {
+    final me = myMembership(fundId);
+    if (me == null) return const OpResult.fail('Kamu bukan anggota kas ini.');
+    if (amount <= 0) return const OpResult.fail('Nominal harus lebih dari 0.');
+    if (note.trim().isEmpty) return const OpResult.fail('Jelaskan dana ini mau dipakai untuk apa.');
+    if (amount > balance(fundId)) return OpResult.fail('Saldo kas ${rp(balance(fundId))} tidak cukup.');
+    final approvers = approversFor(fundId, me.id);
+    if (approvers.isEmpty) return const OpResult.fail('Kas ini belum punya penyetuju.');
+    _newRequest(fundId: fundId, requester: me, amount: amount, category: category, reason: note, advance: true);
+    _log(fundId, currentUserId!, 'Meminta dana di muka', '${me.displayName} · ${rp(amount)} · ${note.trim()}');
+    _notify(approvers.map((a) => a.userId!), fundId, 'Permintaan dana',
+        '${me.displayName} minta dana ${rp(amount)} untuk "${note.trim()}" di ${fundById(fundId)!.name}.');
+    _commit();
+    return const OpResult.done('Permintaan dana terkirim ke penyetuju.');
+  }
+
+  int advanceLeft(ExpenseRequest r) => r.amount - (r.spent ?? 0);
+
+  /// Peminta dana melaporkan belanja: nominal terpakai + foto nota.
+  OpResult reportAdvance(String requestId, {required int spent, String? receiptPath}) {
+    final r = requests.where((x) => x.id == requestId).firstOrNull;
+    if (r == null || !r.isAdvance) return const OpResult.fail('Permintaan dana tidak ditemukan.');
+    if (myMembership(r.fundId)?.id != r.requesterId) return const OpResult.fail('Hanya peminta dana yang bisa melapor.');
+    if (r.status != ReqStatus.approved) return const OpResult.fail('Dana ini belum disetujui.');
+    if (r.reportedAt != null) return const OpResult.fail('Belanja ini sudah dilaporkan.');
+    if (receiptPath == null || receiptPath.isEmpty) return const OpResult.fail('Lampirkan foto nota belanja.');
+    if (spent < 0) return const OpResult.fail('Nominal tidak valid.');
+    if (spent > r.amount) {
+      return OpResult.fail('Belanja melebihi dana. Laporkan ${rp(r.amount)}, lalu ajukan Reimburse untuk selisih ${rp(spent - r.amount)}.');
+    }
+    r.spent = spent;
+    r.receiptPath = receiptPath;
+    r.reportedAt = DateTime.now();
+    final left = advanceLeft(r);
+    if (left == 0) r.settled = true;
+    final name = memberName(r.requesterId);
+    _log(r.fundId, currentUserId!, 'Melaporkan belanja dana di muka',
+        '$name · terpakai ${rp(spent)} dari ${rp(r.amount)}${left > 0 ? ' · sisa ${rp(left)}' : ''}');
+    _notify(_managerUserIds(r.fundId, except: currentUserId), r.fundId, 'Laporan belanja',
+        left > 0 ? '$name memakai ${rp(spent)} dan akan mengembalikan sisa ${rp(left)}.' : '$name memakai dana ${rp(spent)} pas, nota sudah dilampirkan.');
+    _commit();
+    return OpResult.done(left > 0 ? 'Laporan terkirim. Kembalikan sisa ${rp(left)} ke bendahara ya.' : 'Laporan terkirim. Dananya pas, mantap!');
+  }
+
+  /// Bendahara mengonfirmasi sisa dana di muka sudah dikembalikan.
+  OpResult confirmAdvanceReturn(String requestId) {
+    final r = requests.where((x) => x.id == requestId).firstOrNull;
+    if (r == null || !r.isAdvance) return const OpResult.fail('Permintaan dana tidak ditemukan.');
+    if (!canManage(r.fundId)) return const OpResult.fail('Hanya pengelola kas yang bisa mengonfirmasi.');
+    if (r.reportedAt == null || r.settled) return const OpResult.fail('Tidak ada sisa yang perlu dikonfirmasi.');
+    final left = advanceLeft(r);
+    final name = memberName(r.requesterId);
+    txns.add(Txn(
+      id: newId(),
+      fundId: r.fundId,
+      dir: TxnDir.masuk,
+      amount: left,
+      source: 'advance_return',
+      sourceId: r.id,
+      category: r.category,
+      date: DateTime.now(),
+      note: 'Sisa dana di muka dari $name: ${r.reason}',
+      proofPath: r.receiptPath,
+      createdBy: currentUserId!,
+      createdAt: DateTime.now(),
+    ));
+    r.settled = true;
+    _log(r.fundId, currentUserId!, 'Menerima sisa dana di muka', '$name · ${rp(left)}');
+    final req = membershipById(r.requesterId);
+    if (req?.userId != null && req!.userId != currentUserId) {
+      _notify([req.userId!], r.fundId, 'Sisa dana diterima', 'Sisa ${rp(left)} sudah diterima bendahara. Urusan dana "${r.reason}" selesai.');
+    }
+    _commit();
+    return OpResult.done('Sisa ${rp(left)} masuk kembali ke kas.');
+  }
+
+  /// Dana di muka yang belum selesai (menunggu laporan atau sisa).
+  List<ExpenseRequest> openAdvances(String fundId) =>
+      requests.where((r) => r.fundId == fundId && r.isAdvance && r.status == ReqStatus.approved && !r.settled).toList();
 
   OpResult decide(String requestId, bool approve, {String reason = ''}) {
     final r = requests.firstWhere((x) => x.id == requestId);

@@ -392,6 +392,7 @@ class Payment {
   String? rejectReason;
   String? verifiedBy;
   DateTime createdAt;
+  bool reminded;
 
   Payment({
     required this.id,
@@ -406,6 +407,7 @@ class Payment {
     this.rejectReason,
     this.verifiedBy,
     required this.createdAt,
+    this.reminded = false,
   });
 
   Map<String, dynamic> toJson() => {
@@ -421,6 +423,7 @@ class Payment {
         'rejectReason': rejectReason,
         'verifiedBy': verifiedBy,
         'createdAt': _iso(createdAt),
+        'reminded': reminded,
       };
 
   factory Payment.fromJson(Map<String, dynamic> j) => Payment(
@@ -436,6 +439,7 @@ class Payment {
         rejectReason: j['rejectReason'],
         verifiedBy: j['verifiedBy'],
         createdAt: _date(j['createdAt'])!,
+        reminded: j['reminded'] ?? false,
       );
 }
 
@@ -537,6 +541,13 @@ class ExpenseRequest {
   final String reason;
   final String? proofPath;
   final bool isReimburse;
+  /// "Minta dana dulu": uang diberikan di depan, nota dilaporkan setelah belanja.
+  final bool isAdvance;
+  int? spent;
+  String? receiptPath;
+  DateTime? reportedAt;
+  bool settled;
+  bool reminded;
   ReqStatus status;
   final DateTime createdAt;
   final DateTime deadline;
@@ -552,6 +563,12 @@ class ExpenseRequest {
     required this.reason,
     this.proofPath,
     this.isReimburse = false,
+    this.isAdvance = false,
+    this.spent,
+    this.receiptPath,
+    this.reportedAt,
+    this.settled = false,
+    this.reminded = false,
     this.status = ReqStatus.pending,
     required this.createdAt,
     required this.deadline,
@@ -568,6 +585,12 @@ class ExpenseRequest {
         'reason': reason,
         'proofPath': proofPath,
         'isReimburse': isReimburse,
+        'isAdvance': isAdvance,
+        'spent': spent,
+        'receiptPath': receiptPath,
+        'reportedAt': _iso(reportedAt),
+        'settled': settled,
+        'reminded': reminded,
         'status': status.name,
         'createdAt': _iso(createdAt),
         'deadline': _iso(deadline),
@@ -584,6 +607,12 @@ class ExpenseRequest {
         reason: j['reason'],
         proofPath: j['proofPath'],
         isReimburse: j['isReimburse'] ?? false,
+        isAdvance: j['isAdvance'] ?? false,
+        spent: j['spent'],
+        receiptPath: j['receiptPath'],
+        reportedAt: _date(j['reportedAt']),
+        settled: j['settled'] ?? false,
+        reminded: j['reminded'] ?? false,
         status: ReqStatus.values.byName(j['status']),
         createdAt: _date(j['createdAt'])!,
         deadline: _date(j['deadline'])!,

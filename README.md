@@ -172,3 +172,15 @@ Di detail kas: tombol **Undang**, chip kode di kartu saldo, atau kartu undangan 
 ## Kas yang sudah berjalan
 
 Saat membuat kas, aktifkan **Sudah ada uang kas sebelumnya?** lalu isi jumlah dan tanggal mulai terkumpul (misal sejak Oktober). Jumlah itu dicatat sebagai transaksi **Saldo awal**, sehingga saldo langsung benar dan tetap tercatat di log audit.
+
+## Uang tunai
+
+- **Anggota**: di Tagihan, tekan **Sudah kasih uang tunai ke bendahara**, pilih tagihannya. Status jadi "Menunggu" sampai bendahara mengonfirmasi.
+- **Bendahara**: di Verifikasi bisa **Terima semua tunai** sekaligus. Kalau 2 hari belum dikonfirmasi, bendahara dapat pengingat.
+- **Absen bayar**: di detail kas, centang anggota yang sudah menyerahkan uang (bisa beberapa tagihan per orang), lalu Simpan. Cocok untuk anggota yang tidak buka aplikasi.
+- **Kuitansi digital**: di Riwayat tagihan, tekan ikon kuitansi untuk menyalin atau membagikan ke WhatsApp.
+
+## Pengajuan pengeluaran anggota
+
+- **Reimburse**: sudah belanja pakai uang sendiri, lampirkan nota, penyetuju menyetujui, uang diganti.
+- **Minta dana dulu**: belum belanja, minta uang di depan. Setelah disetujui dan uang diberikan, peminta **melaporkan nota** dan nominal terpakai. Kalau ada sisa, bendahara menandai **Sisa sudah diterima** dan sisa itu masuk lagi ke kas. Kalau 3 hari belum lapor, ada pengingat.

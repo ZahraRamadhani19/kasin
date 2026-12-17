@@ -30,6 +30,26 @@ class VerifyScreen extends StatelessWidget {
           const SizedBox(height: 8),
           if (list.isEmpty)
             const EmptyState(icon: Icons.task_alt, text: 'Tidak ada pembayaran yang menunggu verifikasi.'),
+          if (list.where((p) => p.method == PayMethod.tunai).length > 1)
+            Builder(builder: (context) {
+              final cash = list.where((p) => p.method == PayMethod.tunai).toList();
+              final total = cash.fold(0, (a, p) => a + p.amount);
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52), backgroundColor: kGood),
+                  onPressed: () async {
+                    final ok = await confirm(context,
+                        title: 'Terima ${cash.length} pembayaran tunai?',
+                        message: 'Pastikan uang ${rp(total)} sudah kamu pegang semua.',
+                        ok: 'Terima semua');
+                    if (ok && context.mounted) showResult(context, s.verifyMany(cash.map((p) => p.id).toList()));
+                  },
+                  icon: const Icon(Icons.done_all_rounded),
+                  label: Text('Terima semua tunai (${cash.length}) · ${rp(total)}', style: const TextStyle(fontWeight: FontWeight.w800)),
+                ),
+              );
+            }),
           for (final p in list) Padding(padding: const EdgeInsets.only(bottom: 12), child: _PaymentCard(payment: p)),
           if (recent.isNotEmpty) ...[
             const SectionTitle('Baru diproses'),
@@ -85,7 +105,8 @@ class _PaymentCard extends StatelessWidget {
           Text('"${p.note}"', style: const TextStyle(fontStyle: FontStyle.italic)),
         ],
         const SizedBox(height: 8),
-        Text('Cocokkan dengan mutasi rekening sebelum menyetujui.', style: TextStyle(color: context.pal.muted, fontSize: 12)),
+        Text(p.method == PayMethod.tunai ? 'Setujui kalau uang tunainya sudah kamu terima.' : 'Cocokkan dengan mutasi rekening sebelum menyetujui.',
+            style: TextStyle(color: context.pal.muted, fontSize: 12)),
         const SizedBox(height: 8),
         Row(children: [
           Expanded(
