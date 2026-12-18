@@ -14,6 +14,7 @@ import '../widgets/motion.dart';
 import 'activity_screen.dart';
 import 'approvals_screen.dart';
 import 'cash_checklist_screen.dart';
+import 'compliance_screen.dart';
 import 'fund_settings_screen.dart';
 import 'join_requests_screen.dart';
 import 'recap_screen.dart';
