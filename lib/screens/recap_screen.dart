@@ -363,7 +363,7 @@ class _RecapScreenState extends State<RecapScreen> {
         );
     return Wrap(spacing: 8, runSpacing: 8, children: [
       chip(const Icon(Icons.check_circle_rounded, size: 14, color: kGood), 'Lunas + tgl bayar', kGood),
-      chip(const Icon(Icons.savings_rounded, size: 14, color: Color(0xFF7C3AED)), 'Saldo awal', const Color(0xFF7C3AED)),
+      chip(const Icon(Icons.savings_rounded, size: 14, color: Color(0xFF0EA371)), 'Lunas (sebelum pakai KASIN)', const Color(0xFF0EA371)),
       chip(const Icon(Icons.hourglass_top_rounded, size: 14, color: kWarn), 'Dicek', kWarn),
       chip(const Icon(Icons.close_rounded, size: 14, color: kBad), 'Belum bayar', kBad),
       chip(Icon(Icons.more_horiz_rounded, size: 14, color: context.pal.muted), 'Belum waktunya', context.pal.muted),
@@ -493,11 +493,13 @@ class _RecapScreenState extends State<RecapScreen> {
 
     final Widget inner = switch (st) {
       BillStatus.paid when saldoAwal => pill(
-          const Color(0xFF7C3AED),
+          const Color(0xFF0EA371),
           const Column(mainAxisSize: MainAxisSize.min, children: [
-            Icon(Icons.savings_rounded, size: 15, color: Color(0xFF7C3AED)),
-            Text('Saldo awal', style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, color: Color(0xFF7C3AED))),
-          ])),
+            Icon(Icons.check_circle_rounded, size: 15, color: Colors.white),
+            Text('Lunas', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: Colors.white)),
+            Text('saldo awal', style: TextStyle(fontSize: 8.5, fontWeight: FontWeight.w700, color: Colors.white70)),
+          ]),
+          solid: true),
       BillStatus.paid => pill(
           kGood,
           Column(mainAxisSize: MainAxisSize.min, children: [

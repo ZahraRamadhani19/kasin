@@ -1354,9 +1354,36 @@ class AppState extends ChangeNotifier {
     if (!canManage(m.fundId)) return const OpResult.fail('Hanya pengelola kas yang bisa mengeluarkan anggota.');
     if (m.role == Role.owner) return const OpResult.fail('Pemilik tidak bisa dikeluarkan.');
     m.active = false;
+    // tagihan yang belum jatuh tempo tidak perlu ditagih lagi
+    final today = dateOnly(DateTime.now());
+    bills.removeWhere((b) => b.membershipId == m.id && b.status == BillStatus.unpaid && b.paymentId == null && b.due.isAfter(today));
     _log(m.fundId, currentUserId!, 'Mengeluarkan anggota', '${m.displayName} · tunggakan ${rp(arrearsOf(m.id))} tetap tercatat');
+    if (m.userId != null) _notify([m.userId!], m.fundId, 'Kamu dikeluarkan dari kas', 'Kamu tidak lagi menjadi anggota ${fundById(m.fundId)?.name ?? 'kas'}.');
     _commit();
-    return OpResult.done('${m.displayName} dikeluarkan. Tunggakan lama tetap tercatat.');
+    return OpResult.done('${m.displayName} dikeluarkan. Riwayat pembayarannya tetap tersimpan.');
+  }
+
+  /// Bisa dihapus permanen kalau belum pernah ada uang masuk darinya.
+  bool canDeleteMember(String membershipId) =>
+      !payments.any((p) => p.membershipId == membershipId && p.status != PayStatus.rejected);
+
+  /// Hapus anggota PERMANEN (misal salah tambah / akun percobaan): anggota dan semua tagihannya hilang.
+  OpResult deleteMember(String membershipId) {
+    final m = membershipById(membershipId);
+    if (m == null) return const OpResult.fail('Anggota tidak ditemukan.');
+    if (!canManage(m.fundId)) return const OpResult.fail('Hanya pemilik atau bendahara yang bisa menghapus anggota.');
+    if (m.role == Role.owner) return const OpResult.fail('Pemilik tidak bisa dihapus.');
+    if (!canDeleteMember(membershipId)) {
+      return const OpResult.fail('Anggota ini sudah punya pembayaran, jadi tidak bisa dihapus permanen. Pakai "Keluarkan dari kas" supaya riwayat uangnya tetap aman.');
+    }
+    final fund = fundById(m.fundId);
+    bills.removeWhere((b) => b.membershipId == m.id);
+    payments.removeWhere((p) => p.membershipId == m.id);
+    memberships.removeWhere((x) => x.id == m.id);
+    _log(m.fundId, currentUserId!, 'Menghapus anggota', m.displayName);
+    if (m.userId != null) _notify([m.userId!], m.fundId, 'Kamu dihapus dari kas', 'Kamu tidak lagi menjadi anggota ${fund?.name ?? 'kas'}.');
+    _commit();
+    return OpResult.done('${m.displayName} dihapus dari kas.');
   }
 
   OpResult leaveFund(String fundId) {

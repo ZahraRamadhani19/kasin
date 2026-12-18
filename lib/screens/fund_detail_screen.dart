@@ -276,29 +276,41 @@ class _Header extends StatelessWidget {
     final plan = s.recurringPlan(fund.id);
     void go(Widget w) => Navigator.push(context, pageRoute((_) => w));
 
-    final actions = <_Action>[
+    final iuran = <_Action>[
       if (fund.mode != FundMode.bebas)
         _Action(Icons.bolt_rounded, 'Bayar', p.primary, () => showQuickPay(context, fund.id), badge: myOpen.length),
       if (fund.mode == FundMode.bebas && !personal) _Action(Icons.savings_rounded, 'Setor', p.primary, () => go(PayScreen(fundId: fund.id))),
       if (!manage && plan != null) _Action(Icons.fast_forward_rounded, 'Bayar di muka', const Color(0xFF6D28D9), () => go(PayScreen(fundId: fund.id))),
-      if (manage) _Action(Icons.group_add_rounded, 'Undang', const Color(0xFFDB2777), () => showInvite(context, fund)),
-      if (manage) _Action(Icons.south_west_rounded, 'Pemasukan', kGood, () => go(TxnFormScreen(fundId: fund.id, kind: TxnFormKind.income))),
-      if (manage) _Action(Icons.north_east_rounded, 'Pengeluaran', kBad, () => go(TxnFormScreen(fundId: fund.id, kind: TxnFormKind.expense))),
-      if (manage && !personal)
-        _Action(Icons.fact_check_rounded, 'Verifikasi', kWarn, () => go(VerifyScreen(fundId: fund.id)), badge: s.pendingPayments(fund.id).length),
-      if (!personal && (approve || manage))
-        _Action(Icons.how_to_vote_rounded, 'Persetujuan', kInfo, () => go(ApprovalsScreen(fundId: fund.id)), badge: s.decisionCount(fund.id)),
       if (fund.mode != FundMode.bebas && plan != null)
         _Action(Icons.table_chart_rounded, 'Rekap iuran', const Color(0xFF7C3AED), () => go(RecapScreen(fundId: fund.id))),
       if (manage && fund.mode != FundMode.bebas && !personal)
-        _Action(Icons.grid_view_rounded, 'Kepatuhan', const Color(0xFF0284C7), () => go(ComplianceScreen(fundId: fund.id))),
-      if (manage && fund.mode != FundMode.bebas && !personal)
         _Action(Icons.checklist_rounded, 'Absen bayar', const Color(0xFF16A34A), () => go(CashChecklistScreen(fundId: fund.id))),
+      if (manage && !personal)
+        _Action(Icons.fact_check_rounded, 'Verifikasi', kWarn, () => go(VerifyScreen(fundId: fund.id)), badge: s.pendingPayments(fund.id).length),
+    ];
+    final uang = <_Action>[
+      if (manage) _Action(Icons.south_west_rounded, 'Pemasukan', kGood, () => go(TxnFormScreen(fundId: fund.id, kind: TxnFormKind.income))),
+      if (manage) _Action(Icons.north_east_rounded, 'Pengeluaran', kBad, () => go(TxnFormScreen(fundId: fund.id, kind: TxnFormKind.expense))),
       if (!personal) _Action(Icons.payments_rounded, 'Minta dana', const Color(0xFFF97316), () => go(TxnFormScreen(fundId: fund.id, kind: TxnFormKind.advance))),
       if (!manage && !personal) _Action(Icons.receipt_long_rounded, 'Reimburse', const Color(0xFF059669), () => go(TxnFormScreen(fundId: fund.id, kind: TxnFormKind.reimburse))),
-      if (!personal) _Action(Icons.auto_awesome_rounded, 'Rapor', const Color(0xFFF97316), () => go(RaporScreen(fundId: fund.id))),
+      if (!personal && (approve || manage))
+        _Action(Icons.how_to_vote_rounded, 'Persetujuan', kInfo, () => go(ApprovalsScreen(fundId: fund.id)), badge: s.decisionCount(fund.id)),
       if (!manage && !personal && !approve)
         _Action(Icons.how_to_vote_rounded, 'Pengajuan', kInfo, () => go(ApprovalsScreen(fundId: fund.id))),
+    ];
+    final orang = <_Action>[
+      if (manage) _Action(Icons.group_add_rounded, 'Undang', const Color(0xFFDB2777), () => showInvite(context, fund)),
+      if (s.isOwner(fund.id) && s.pendingJoins(fund.id).isNotEmpty)
+        _Action(Icons.how_to_reg_rounded, 'Permintaan', const Color(0xFF0EA5E9), () => go(JoinRequestsScreen(fundId: fund.id)),
+            badge: s.pendingJoins(fund.id).length),
+      if (!personal) _Action(Icons.auto_awesome_rounded, 'Rapor', const Color(0xFFF97316), () => go(RaporScreen(fundId: fund.id))),
+      if (manage && fund.mode != FundMode.bebas && !personal)
+        _Action(Icons.grid_view_rounded, 'Kepatuhan', const Color(0xFF0284C7), () => go(ComplianceScreen(fundId: fund.id))),
+    ];
+    final groups = <(String, IconData, Color, List<_Action>)>[
+      if (iuran.isNotEmpty) ('Iuran', Icons.savings_rounded, const Color(0xFF7C3AED), iuran),
+      if (uang.isNotEmpty) ('Uang masuk & keluar', Icons.swap_vert_rounded, kGood, uang),
+      if (orang.isNotEmpty) ('Anggota', Icons.groups_rounded, const Color(0xFFDB2777), orang),
     ];
 
     return Padding(
@@ -365,14 +377,30 @@ FadeSlideIn(child: HeroCard(
           ]),
         )),
         const SizedBox(height: 14),
-        LayoutBuilder(builder: (context, c) {
-          final shown = actions.take(12).toList();
-          final cols = c.maxWidth < 300 ? 3 : (c.maxWidth >= 600 ? shown.length.clamp(4, 6) : 4);
-          final w = (c.maxWidth - (cols - 1) * 10) / cols;
-          return Wrap(spacing: 10, runSpacing: 10, children: [
-            for (final (i, a) in shown.indexed) SizedBox(width: w, child: FadeSlideIn(index: i + 1, child: _ActionButton(action: a, wide: w >= 170))),
-          ]);
-        }),
+        for (final (gi, g) in groups.indexed) ...[
+          Padding(
+            padding: EdgeInsets.only(top: gi == 0 ? 0 : 14, bottom: 8, left: 2),
+            child: Row(children: [
+              Container(
+                padding: const EdgeInsets.all(5),
+                decoration: BoxDecoration(color: fade(g.$3, .14), borderRadius: BorderRadius.circular(9)),
+                child: Icon(g.$2, size: 15, color: g.$3),
+              ),
+              const SizedBox(width: 8),
+              Text(g.$1, style: TextStyle(fontWeight: FontWeight.w900, fontSize: 14, color: p.ink)),
+              const SizedBox(width: 10),
+              Expanded(child: Container(height: 1.2, decoration: BoxDecoration(gradient: LinearGradient(colors: [fade(g.$3, .4), fade(g.$3, 0)])))),
+            ]),
+          ),
+          LayoutBuilder(builder: (context, c) {
+            final cols = c.maxWidth < 300 ? 3 : (c.maxWidth >= 600 ? 6 : 4);
+            final w = (c.maxWidth - (cols - 1) * 10) / cols;
+            return Wrap(spacing: 10, runSpacing: 10, children: [
+              for (final (i, a) in g.$4.indexed)
+                SizedBox(width: w, child: FadeSlideIn(index: gi * 3 + i + 1, child: _ActionButton(action: a, wide: w >= 170))),
+            ]);
+          }),
+        ],
         if (fund.description.isNotEmpty) ...[
           const SizedBox(height: 12),
           Row(children: [
@@ -678,6 +706,10 @@ class _MembersTab extends StatelessWidget {
                   trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                     if (showStreak) ...[StreakChip(st.streak, compact: true), const SizedBox(width: 6)],
                     RolePill(m.role),
+                    if (manage && m.role != Role.owner && m.id != me.id) ...[
+                      const SizedBox(width: 2),
+                      Icon(Icons.more_vert_rounded, color: p.muted, size: 20),
+                    ],
                   ]),
                   onTap: manage || s.isOwner(fundId)
                       ? () => showModalBottomSheet(
@@ -847,7 +879,7 @@ class MemberSheet extends StatelessWidget {
                 onPressed: () async {
                   final ok = await confirm(context,
                       title: 'Keluarkan ${m.displayName}?',
-                      message: 'Tagihan berikutnya tidak dibuat lagi. Tunggakan lama tetap tercatat.',
+                      message: 'Tagihan berikutnya tidak dibuat lagi. Riwayat pembayaran dan tunggakan lama tetap tercatat.',
                       ok: 'Keluarkan',
                       danger: true);
                   if (!ok || !context.mounted) return;
@@ -856,6 +888,22 @@ class MemberSheet extends StatelessWidget {
                   Navigator.pop(context);
                 },
               ),
+              if (s.canDeleteMember(m.id))
+                TextButton.icon(
+                  icon: const Icon(Icons.delete_forever_rounded, color: kBad),
+                  label: const Text('Hapus permanen (salah tambah / belum pernah bayar)', style: TextStyle(color: kBad)),
+                  onPressed: () async {
+                    final ok = await confirm(context,
+                        title: 'Hapus ${m.displayName} permanen?',
+                        message: 'Anggota ini dan semua tagihannya hilang dari kas. Tidak bisa dibatalkan.',
+                        ok: 'Hapus',
+                        danger: true);
+                    if (!ok || !context.mounted) return;
+                    final r = s.deleteMember(m.id);
+                    showResult(context, r);
+                    if (r.ok) Navigator.pop(context);
+                  },
+                ),
             ],
           ],
         ),
