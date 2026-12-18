@@ -279,23 +279,23 @@ class _Header extends StatelessWidget {
     final iuran = <_Action>[
       if (fund.mode != FundMode.bebas)
         _Action(Icons.bolt_rounded, 'Bayar', p.primary, () => showQuickPay(context, fund.id), badge: myOpen.length),
-      if (fund.mode == FundMode.bebas && !personal) _Action(Icons.savings_rounded, 'Setor', p.primary, () => go(PayScreen(fundId: fund.id))),
+      if (fund.mode == FundMode.bebas) _Action(Icons.savings_rounded, 'Setor', p.primary, () => go(PayScreen(fundId: fund.id))),
       if (!manage && plan != null) _Action(Icons.fast_forward_rounded, 'Bayar di muka', const Color(0xFF6D28D9), () => go(PayScreen(fundId: fund.id))),
       if (fund.mode != FundMode.bebas && plan != null)
         _Action(Icons.table_chart_rounded, 'Rekap iuran', const Color(0xFF7C3AED), () => go(RecapScreen(fundId: fund.id))),
-      if (manage && fund.mode != FundMode.bebas && !personal)
+      if (manage && fund.mode != FundMode.bebas)
         _Action(Icons.checklist_rounded, 'Absen bayar', const Color(0xFF16A34A), () => go(CashChecklistScreen(fundId: fund.id))),
-      if (manage && !personal)
+      if (manage)
         _Action(Icons.fact_check_rounded, 'Verifikasi', kWarn, () => go(VerifyScreen(fundId: fund.id)), badge: s.pendingPayments(fund.id).length),
     ];
     final uang = <_Action>[
       if (manage) _Action(Icons.south_west_rounded, 'Pemasukan', kGood, () => go(TxnFormScreen(fundId: fund.id, kind: TxnFormKind.income))),
       if (manage) _Action(Icons.north_east_rounded, 'Pengeluaran', kBad, () => go(TxnFormScreen(fundId: fund.id, kind: TxnFormKind.expense))),
-      if (!personal) _Action(Icons.payments_rounded, 'Minta dana', const Color(0xFFF97316), () => go(TxnFormScreen(fundId: fund.id, kind: TxnFormKind.advance))),
-      if (!manage && !personal) _Action(Icons.receipt_long_rounded, 'Reimburse', const Color(0xFF059669), () => go(TxnFormScreen(fundId: fund.id, kind: TxnFormKind.reimburse))),
-      if (!personal && (approve || manage))
+      _Action(Icons.payments_rounded, 'Minta dana', const Color(0xFFF97316), () => go(TxnFormScreen(fundId: fund.id, kind: TxnFormKind.advance))),
+      if (!manage) _Action(Icons.receipt_long_rounded, 'Reimburse', const Color(0xFF059669), () => go(TxnFormScreen(fundId: fund.id, kind: TxnFormKind.reimburse))),
+      if (approve || manage)
         _Action(Icons.how_to_vote_rounded, 'Persetujuan', kInfo, () => go(ApprovalsScreen(fundId: fund.id)), badge: s.decisionCount(fund.id)),
-      if (!manage && !personal && !approve)
+      if (!manage && !approve)
         _Action(Icons.how_to_vote_rounded, 'Pengajuan', kInfo, () => go(ApprovalsScreen(fundId: fund.id))),
     ];
     final orang = <_Action>[
@@ -303,8 +303,8 @@ class _Header extends StatelessWidget {
       if (s.isOwner(fund.id) && s.pendingJoins(fund.id).isNotEmpty)
         _Action(Icons.how_to_reg_rounded, 'Permintaan', const Color(0xFF0EA5E9), () => go(JoinRequestsScreen(fundId: fund.id)),
             badge: s.pendingJoins(fund.id).length),
-      if (!personal) _Action(Icons.auto_awesome_rounded, 'Rapor', const Color(0xFFF97316), () => go(RaporScreen(fundId: fund.id))),
-      if (manage && fund.mode != FundMode.bebas && !personal)
+      _Action(Icons.auto_awesome_rounded, 'Rapor', const Color(0xFFF97316), () => go(RaporScreen(fundId: fund.id))),
+      if (manage && fund.mode != FundMode.bebas)
         _Action(Icons.grid_view_rounded, 'Kepatuhan', const Color(0xFF0284C7), () => go(ComplianceScreen(fundId: fund.id))),
     ];
     final groups = <(String, IconData, Color, List<_Action>)>[
@@ -377,6 +377,30 @@ FadeSlideIn(child: HeroCard(
           ]),
         )),
         const SizedBox(height: 14),
+        if (manage && plan != null && plan.countFrom == null && s.txns.any((t) => t.fundId == fund.id && t.source == 'saldo_awal' && !t.corrected)) ...[
+          FadeSlideIn(
+            child: Pulse(
+              scale: 1.02,
+              child: Panel(
+                color: fade(kGood, .12),
+                onTap: () => go(RecapScreen(fundId: fund.id, openHistory: true)),
+                child: Row(children: [
+                  const IconTile(Icons.savings_rounded, color: kGood, size: 44),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text('Saldo awal ${rp(s.txns.where((t) => t.fundId == fund.id && t.source == 'saldo_awal' && !t.corrected).fold(0, (a, t) => a + t.amount))} untuk iuran sampai minggu apa?',
+                          style: const TextStyle(fontWeight: FontWeight.w900)),
+                      Text('Atur sekali, minggu-minggu lama langsung tercatat lunas di rekap.', style: TextStyle(color: p.muted, fontSize: 12.5)),
+                    ]),
+                  ),
+                  const Icon(Icons.chevron_right_rounded, color: kGood),
+                ]),
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+        ],
         for (final (gi, g) in groups.indexed) ...[
           Padding(
             padding: EdgeInsets.only(top: gi == 0 ? 0 : 14, bottom: 8, left: 2),

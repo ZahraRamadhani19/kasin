@@ -27,16 +27,147 @@ class ReportTab extends StatefulWidget {
 }
 
 class _ReportTabState extends State<ReportTab> {
-  int _period = 0;
+  int _mode = 1; // 0 minggu · 1 bulan · 2 tahun · 3 semua · 4 pilih tanggal
+  int _offset = 0; // 0 = periode sekarang, -1 = sebelumnya, dst.
+  DateTimeRange? _custom;
+
+  static const _roman = ['I', 'II', 'III', 'IV'];
+
+  /// Minggu ala KASIN: 4 minggu per bulan (1–7, 8–14, 15–21, 22–akhir).
+  (DateTime, DateTime) _weekOf(int offset) {
+    final now = DateTime.now();
+    final wk = (now.day - 1) ~/ 7;
+    final cur = (now.year * 12 + now.month - 1) * 4 + (wk > 3 ? 3 : wk);
+    final t = cur + offset;
+    final mIdx = (t / 4).floor();
+    final w = t - mIdx * 4;
+    final start = DateTime(mIdx ~/ 12, mIdx % 12 + 1, w * 7 + 1);
+    final end = w < 3 ? DateTime(start.year, start.month, start.day + 7) : DateTime(start.year, start.month + 1, 1);
+    return (start, end);
+  }
 
   (DateTime, DateTime, String) _range() {
     final now = DateTime.now();
-    return switch (_period) {
-      0 => _monthRange(0),
-      1 => _monthRange(1),
-      2 => (DateTime(now.year, 1, 1), DateTime(now.year + 1, 1, 1), 'Tahun ${now.year}'),
-      _ => (DateTime(2000), DateTime(now.year, now.month, now.day + 1), 'Sejak kas dibuat'),
-    };
+    switch (_mode) {
+      case 0:
+        final (a, b) = _weekOf(_offset);
+        final w = (a.day - 1) ~/ 7;
+        return (a, b, 'Minggu ${_roman[w]} ${monthName(a.month)} ${a.year} · ${dayRange(a, b.subtract(const Duration(days: 1)))}');
+      case 1:
+        final a = DateTime(now.year, now.month + _offset, 1);
+        return (a, DateTime(a.year, a.month + 1, 1), '${monthName(a.month)} ${a.year}');
+      case 2:
+        final y = now.year + _offset;
+        return (DateTime(y, 1, 1), DateTime(y + 1, 1, 1), 'Tahun $y');
+      case 4:
+        final r = _custom ?? DateTimeRange(start: DateTime(now.year, now.month, 1), end: now);
+        return (dateOnly(r.start), dateOnly(r.end).add(const Duration(days: 1)), '${fmtDate(r.start)} – ${fmtDate(r.end)}');
+      default:
+        return (DateTime(2000), DateTime(now.year, now.month, now.day + 1), 'Sejak kas dibuat');
+    }
+  }
+
+  Future<void> _pickRange() async {
+    final now = DateTime.now();
+    final r = await showDateRangePicker(
+      context: context,
+      firstDate: DateTime(now.year - 5),
+      lastDate: now,
+      initialDateRange: _custom ?? DateTimeRange(start: DateTime(now.year, now.month, 1), end: now),
+      helpText: 'Pilih rentang laporan',
+    );
+    if (r != null) {
+      setState(() {
+        _custom = r;
+        _mode = 4;
+      });
+    }
+  }
+
+  Widget _periodPicker(BuildContext context, Color color, String label) {
+    const modes = [
+      (Icons.view_week_rounded, 'Mingguan'),
+      (Icons.calendar_view_month_rounded, 'Bulanan'),
+      (Icons.event_note_rounded, 'Tahunan'),
+      (Icons.all_inclusive_rounded, 'Semua'),
+      (Icons.date_range_rounded, 'Pilih tanggal'),
+    ];
+    final canNav = _mode <= 2;
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(22),
+        gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [color, const Color(0xFF6D28D9)]),
+        boxShadow: [BoxShadow(color: fade(color, .3), blurRadius: 20, offset: const Offset(0, 10))],
+      ),
+      child: Column(children: [
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(children: [
+            for (final (i, m) in modes.indexed)
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(20),
+                  onTap: () => i == 4
+                      ? _pickRange()
+                      : setState(() {
+                          _mode = i;
+                          _offset = 0;
+                        }),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 220),
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: _mode == i ? Colors.white : Colors.white24,
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      Icon(m.$1, size: 16, color: _mode == i ? color : Colors.white),
+                      const SizedBox(width: 6),
+                      Text(m.$2, style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5, color: _mode == i ? color : Colors.white)),
+                    ]),
+                  ),
+                ),
+              ),
+          ]),
+        ),
+        const SizedBox(height: 12),
+        Row(children: [
+          if (canNav)
+            IconButton.filledTonal(
+              style: IconButton.styleFrom(backgroundColor: Colors.white24, foregroundColor: Colors.white),
+              onPressed: () => setState(() => _offset--),
+              icon: const Icon(Icons.chevron_left_rounded),
+            ),
+          Expanded(
+            child: GestureDetector(
+              onTap: _mode == 4 ? _pickRange : null,
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 250),
+                transitionBuilder: (c, a) => FadeTransition(opacity: a, child: SlideTransition(position: Tween(begin: const Offset(0, .3), end: Offset.zero).animate(a), child: c)),
+                child: Column(key: ValueKey(label), children: [
+                  Text(label, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 16)),
+                  if (canNav && _offset != 0)
+                    TextButton(
+                      style: TextButton.styleFrom(foregroundColor: Colors.white70, visualDensity: VisualDensity.compact),
+                      onPressed: () => setState(() => _offset = 0),
+                      child: const Text('Kembali ke sekarang'),
+                    ),
+                  if (_mode == 4) const Text('Ketuk untuk ganti tanggal', style: TextStyle(color: Colors.white70, fontSize: 11.5)),
+                ]),
+              ),
+            ),
+          ),
+          if (canNav)
+            IconButton.filledTonal(
+              style: IconButton.styleFrom(backgroundColor: Colors.white24, foregroundColor: Colors.white, disabledBackgroundColor: Colors.white10),
+              onPressed: _offset >= 0 ? null : () => setState(() => _offset++),
+              icon: const Icon(Icons.chevron_right_rounded),
+            ),
+        ]),
+      ]),
+    );
   }
 
   @override
@@ -52,8 +183,7 @@ class _ReportTabState extends State<ReportTab> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 10, 20, 28),
       children: [
-        if (!s.isPersonal(widget.fundId))
-          Panel(
+        Panel(
             color: p.tint(const Color(0xFFF97316)),
             border: false,
             onTap: () => Navigator.push(context, pageRoute((_) => RaporScreen(fundId: widget.fundId))),
@@ -70,22 +200,8 @@ class _ReportTabState extends State<ReportTab> {
             ]),
           ),
         const SizedBox(height: 14),
-        chipsWrap([
-          for (final (i, l) in [(0, 'Bulan ini'), (1, 'Bulan lalu'), (2, 'Tahun ini'), (3, 'Semua')])
-            ChoiceChip(
-              label: Text(l),
-              selected: _period == i,
-              showCheckmark: false,
-              selectedColor: p.soft,
-              labelStyle: TextStyle(fontWeight: FontWeight.w700, color: _period == i ? p.primaryText : p.muted),
-              side: BorderSide(color: _period == i ? p.primary : p.line),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-              onSelected: (_) => setState(() => _period = i),
-            ),
-        ]),
-        const SizedBox(height: 12),
-        Text(label, style: TextStyle(color: p.muted, fontWeight: FontWeight.w600)),
-        const SizedBox(height: 8),
+        _periodPicker(context, color, label),
+        const SizedBox(height: 14),
         GridView.count(
           crossAxisCount: 2,
           shrinkWrap: true,
@@ -94,8 +210,8 @@ class _ReportTabState extends State<ReportTab> {
           crossAxisSpacing: 10,
           childAspectRatio: 1.85,
           children: [
-            StatBox(label: 'Saldo awal', value: rp(r.opening), icon: Icons.account_balance_wallet_rounded),
-            StatBox(label: 'Saldo akhir', value: rp(r.closing), icon: Icons.savings_rounded, color: color),
+            StatBox(label: 'Saldo di awal periode', value: rp(r.opening), icon: Icons.account_balance_wallet_rounded),
+            StatBox(label: 'Saldo di akhir periode', value: rp(r.closing), icon: Icons.savings_rounded, color: color),
             StatBox(label: 'Pemasukan', value: rp(r.totalIn), icon: Icons.south_west_rounded, color: kGood),
             StatBox(label: 'Pengeluaran', value: rp(r.totalOut), icon: Icons.north_east_rounded, color: kBad),
           ],

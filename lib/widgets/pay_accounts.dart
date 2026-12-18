@@ -93,14 +93,14 @@ class PayAccountsEditor extends StatelessWidget {
   const PayAccountsEditor({super.key, required this.accounts, required this.onChanged});
 
   Future<void> _add(BuildContext context) async {
-    final a = await showModalBottomSheet<PayAccount>(
+    final a = await showModalBottomSheet<List<PayAccount>>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
       backgroundColor: context.pal.surface,
       builder: (_) => const _AccountForm(),
     );
-    if (a != null) onChanged([...accounts, a]);
+    if (a != null && a.isNotEmpty) onChanged([...accounts, ...a]);
   }
 
   @override
@@ -192,80 +192,134 @@ class _AccountForm extends StatefulWidget {
   State<_AccountForm> createState() => _AccountFormState();
 }
 
+/// Pilih BANYAK bank / e-wallet sekaligus, isi nomornya masing-masing, simpan sekali.
 class _AccountFormState extends State<_AccountForm> {
-  String _provider = 'BCA';
-  bool _other = false;
+  final List<String> _picked = [];
+  final Map<String, TextEditingController> _num = {};
   final _otherName = TextEditingController();
-  final _number = TextEditingController();
   final _holder = TextEditingController();
+  final _sharedPhone = TextEditingController();
+  bool _other = false;
   bool _cash = false;
+  bool _samePhone = true;
   String? _error; // pesan salah tampil di dalam form (bukan di belakang lembar ini)
 
-  static bool _looksCash(String s) => RegExp(r'cash|tunai|uang', caseSensitive: false).hasMatch(s);
+  static const _otherKey = '__lainnya__';
 
-  void _save() {
-    final provider = _other ? _otherName.text.trim() : _provider;
-    if (_cash || _looksCash(provider)) {
-      setState(() => _cash = true);
-      return;
+  @override
+  void dispose() {
+    for (final c in _num.values) {
+      c.dispose();
     }
-    if (provider.isEmpty) return setState(() => _error = 'Tulis nama bank atau e-wallet.');
-    if (_number.text.trim().length < 5) return setState(() => _error = 'Nomor rekening / HP terlalu pendek (minimal 5 angka).');
-    Navigator.pop(context, PayAccount(provider: provider, number: _number.text.trim(), holder: _holder.text.trim()));
+    _otherName.dispose();
+    _holder.dispose();
+    _sharedPhone.dispose();
+    super.dispose();
   }
 
-  Widget _chips(String title, List<String> items) {
+  TextEditingController _ctl(String key) => _num.putIfAbsent(key, TextEditingController.new);
+
+  List<String> get _keys => [..._picked, if (_other) _otherKey];
+  List<String> get _pickedWallets => _picked.where(isWallet).toList();
+  bool get _useShared => _samePhone && _pickedWallets.length > 1;
+
+  void _toggle(String it) => setState(() {
+        _cash = false;
+        _error = null;
+        _picked.contains(it) ? _picked.remove(it) : _picked.add(it);
+      });
+
+  void _save() {
+    if (_keys.isEmpty) return setState(() => _error = 'Pilih minimal satu bank atau e-wallet.');
+    final out = <PayAccount>[];
+    for (final k in _keys) {
+      final name = k == _otherKey ? _otherName.text.trim() : k;
+      if (name.isEmpty) return setState(() => _error = 'Tulis nama bank / e-wallet untuk pilihan "Lainnya".');
+      if (RegExp(r'cash|tunai', caseSensitive: false).hasMatch(name)) return setState(() => _cash = true);
+      final number = (_useShared && isWallet(k) ? _sharedPhone.text : _ctl(k).text).trim();
+      if (number.replaceAll(RegExp(r'[^0-9]'), '').length < 5) {
+        return setState(() => _error = 'Nomor untuk $name terlalu pendek (minimal 5 angka).');
+      }
+      out.add(PayAccount(provider: name, number: number, holder: _holder.text.trim()));
+    }
+    Navigator.pop(context, out);
+  }
+
+  Widget _chips(String title, List<String> items, IconData icon) {
     final p = context.pal;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text(title, style: TextStyle(color: p.muted, fontWeight: FontWeight.w700, fontSize: 12.5)),
-      const SizedBox(height: 6),
+      Row(children: [
+        Icon(icon, size: 16, color: p.muted),
+        const SizedBox(width: 6),
+        Text(title, style: TextStyle(color: p.muted, fontWeight: FontWeight.w800, fontSize: 12.5)),
+      ]),
+      const SizedBox(height: 8),
       Wrap(spacing: 8, runSpacing: 8, children: [
         for (final it in items)
-          ChoiceChip(
+          FilterChip(
             avatar: CircleAvatar(backgroundColor: providerColor(it), radius: 7),
-            label: Text(it),
-            selected: !_other && _provider == it,
-            onSelected: (_) => setState(() {
-              _provider = it;
-              _other = false;
-              _cash = false;
-              _error = null;
-            }),
+            label: Text(it, style: const TextStyle(fontWeight: FontWeight.w700)),
+            selected: _picked.contains(it),
+            selectedColor: fade(providerColor(it), .18),
+            checkmarkColor: providerColor(it),
+            side: BorderSide(color: _picked.contains(it) ? providerColor(it) : p.line),
+            onSelected: (_) => _toggle(it),
           ),
       ]),
-      const SizedBox(height: 12),
+      const SizedBox(height: 14),
     ]);
+  }
+
+  Widget _numberField(String key) {
+    final name = key == _otherKey ? (_otherName.text.trim().isEmpty ? 'Lainnya' : _otherName.text.trim()) : key;
+    final wallet = key != _otherKey && isWallet(key);
+    final c = key == _otherKey ? context.pal.primary : providerColor(key);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: TextField(
+        controller: _ctl(key),
+        keyboardType: TextInputType.number,
+        inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9 \-]'))],
+        decoration: fieldDeco(context, wallet ? 'Nomor HP $name' : 'No. rekening $name',
+            prefixIcon: Padding(
+              padding: const EdgeInsets.all(12),
+              child: CircleAvatar(backgroundColor: c, radius: 9, child: Icon(wallet ? Icons.phone_android_rounded : Icons.account_balance_rounded, size: 11, color: Colors.white)),
+            )),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final wallet = !_other && isWallet(_provider);
+    final p = context.pal;
+    final keys = _keys;
     return Padding(
       padding: EdgeInsets.fromLTRB(20, 0, 20, 20 + MediaQuery.viewInsetsOf(context).bottom),
       child: SingleChildScrollView(
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           const Text('Tambah tujuan bayar', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900)),
+          const SizedBox(height: 4),
+          Text('Boleh pilih banyak sekaligus, misalnya BCA + DANA + GoPay.', style: TextStyle(color: p.muted, fontSize: 12.5)),
           const SizedBox(height: 14),
-          _chips('Bank', _banks),
-          _chips('E-wallet', _wallets),
+          _chips('Bank', _banks, Icons.account_balance_rounded),
+          _chips('E-wallet', _wallets, Icons.phone_android_rounded),
           Wrap(spacing: 8, runSpacing: 8, children: [
-            ChoiceChip(
-              avatar: const Icon(Icons.payments_rounded, size: 18),
-              label: const Text('Tunai / cash saja'),
-              selected: _cash,
+            FilterChip(
+              avatar: const Icon(Icons.more_horiz_rounded, size: 18),
+              label: const Text('Lainnya', style: TextStyle(fontWeight: FontWeight.w700)),
+              selected: _other,
               onSelected: (_) => setState(() {
-                _cash = true;
-                _other = false;
+                _other = !_other;
+                _cash = false;
                 _error = null;
               }),
             ),
             ChoiceChip(
-              avatar: const Icon(Icons.more_horiz_rounded, size: 18),
-              label: const Text('Lainnya'),
-              selected: _other,
+              avatar: const Icon(Icons.payments_rounded, size: 18),
+              label: const Text('Tunai / cash saja', style: TextStyle(fontWeight: FontWeight.w700)),
+              selected: _cash,
               onSelected: (_) => setState(() {
-                _other = true;
-                _cash = false;
+                _cash = !_cash;
                 _error = null;
               }),
             ),
@@ -274,18 +328,14 @@ class _AccountFormState extends State<_AccountForm> {
             const SizedBox(height: 14),
             Container(
               padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: fade(kGood, .1),
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: fade(kGood, .4)),
-              ),
+              decoration: BoxDecoration(color: fade(kGood, .1), borderRadius: BorderRadius.circular(16), border: Border.all(color: fade(kGood, .4))),
               child: const Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Icon(Icons.check_circle_rounded, color: kGood),
                 SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    'Tunai sudah otomatis tersedia, tidak perlu ditambahkan. '
-                    'Kalau kasnya cash saja, biarkan daftar rekening kosong. Anggota tetap bisa memilih "Bayar tunai", lalu kamu tinggal konfirmasi.',
+                    'Tunai sudah otomatis tersedia, tidak perlu ditambahkan. Kalau kasnya cash saja, biarkan daftar rekening kosong. '
+                    'Anggota tetap bisa memilih "Bayar tunai", lalu kamu tinggal konfirmasi.',
                     style: TextStyle(fontWeight: FontWeight.w600, height: 1.35),
                   ),
                 ),
@@ -299,39 +349,63 @@ class _AccountFormState extends State<_AccountForm> {
               label: const Text('Oke, mengerti', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15.5)),
             ),
           ] else ...[
-          if (_other) ...[
-            const SizedBox(height: 10),
-            TextField(controller: _otherName, decoration: fieldDeco(context, 'Nama bank / e-wallet', hint: 'Contoh: Bank Jatim, Flip')),
-          ],
-          const SizedBox(height: 14),
-          TextField(
-            controller: _number,
-            keyboardType: TextInputType.number,
-            inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9 \-]'))],
-            decoration: fieldDeco(context, wallet ? 'Nomor HP $_provider' : 'Nomor rekening',
-                prefixIcon: Icon(wallet ? Icons.phone_android_rounded : Icons.numbers_rounded)),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _holder,
-            textCapitalization: TextCapitalization.words,
-            decoration: fieldDeco(context, 'Atas nama', hint: 'Contoh: Rina Lestari', prefixIcon: const Icon(Icons.person_outline_rounded)),
-          ),
-          if (_error != null) ...[
-            const SizedBox(height: 12),
-            Row(children: [
-              const Icon(Icons.error_rounded, color: kBad, size: 20),
-              const SizedBox(width: 8),
-              Expanded(child: Text(_error!, style: const TextStyle(color: kBad, fontWeight: FontWeight.w700))),
-            ]),
-          ],
-          const SizedBox(height: 18),
-          FilledButton.icon(
-            style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(54)),
-            onPressed: _save,
-            icon: const Icon(Icons.check_rounded),
-            label: const Text('Simpan', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15.5)),
-          ),
+            if (_other) ...[
+              const SizedBox(height: 12),
+              TextField(
+                controller: _otherName,
+                onChanged: (_) => setState(() {}),
+                decoration: fieldDeco(context, 'Nama bank / e-wallet lainnya', hint: 'Contoh: Bank Jatim, Flip'),
+              ),
+            ],
+            if (keys.isNotEmpty) ...[
+              const SizedBox(height: 16),
+              Row(children: [
+                const Icon(Icons.edit_note_rounded, size: 18),
+                const SizedBox(width: 6),
+                Text('Isi nomornya (${keys.length} dipilih)', style: const TextStyle(fontWeight: FontWeight.w900)),
+              ]),
+              const SizedBox(height: 10),
+              if (_pickedWallets.length > 1)
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: _samePhone,
+                  onChanged: (v) => setState(() => _samePhone = v),
+                  title: const Text('Nomor HP sama untuk semua e-wallet', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+                ),
+              if (_useShared)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: TextField(
+                    controller: _sharedPhone,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9 \-]'))],
+                    decoration: fieldDeco(context, 'Nomor HP untuk ${_pickedWallets.join(', ')}', prefixIcon: const Icon(Icons.phone_android_rounded)),
+                  ),
+                ),
+              for (final k in keys)
+                if (!(_useShared && k != _otherKey && isWallet(k))) _numberField(k),
+              TextField(
+                controller: _holder,
+                textCapitalization: TextCapitalization.words,
+                decoration: fieldDeco(context, 'Atas nama (untuk semua)', prefixIcon: const Icon(Icons.person_outline_rounded)),
+              ),
+            ],
+            if (_error != null) ...[
+              const SizedBox(height: 12),
+              Row(children: [
+                const Icon(Icons.error_rounded, color: kBad, size: 20),
+                const SizedBox(width: 8),
+                Expanded(child: Text(_error!, style: const TextStyle(color: kBad, fontWeight: FontWeight.w700))),
+              ]),
+            ],
+            const SizedBox(height: 18),
+            FilledButton.icon(
+              style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(54)),
+              onPressed: _save,
+              icon: const Icon(Icons.check_rounded),
+              label: Text(keys.length > 1 ? 'Simpan ${keys.length} tujuan bayar' : 'Simpan',
+                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15.5)),
+            ),
           ],
         ]),
       ),

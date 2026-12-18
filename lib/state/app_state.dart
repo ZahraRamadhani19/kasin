@@ -851,6 +851,9 @@ class AppState extends ChangeNotifier {
       if (p.freq == Freq.weekly && b.status != BillStatus.paid && b.status != BillStatus.waived && b.due != slot) b.due = slot;
     }
     final horizon = dateOnly(DateTime.now()).add(const Duration(days: 7));
+    // sisa "bayar di muka" yang batal/ditolak: tagihan masa depan tanpa pembayaran dirapikan lagi
+    bills.removeWhere((b) =>
+        b.status == BillStatus.unpaid && b.paymentId == null && b.due.isAfter(horizon) && (planMap[b.planId]?.freq ?? Freq.once) != Freq.once);
     final existing = <String>{for (final b in bills) '${b.planId}|${b.membershipId}|${b.periodIndex}'};
     for (final p in plans) {
       if (!p.active) continue;
@@ -1202,6 +1205,13 @@ class AppState extends ChangeNotifier {
         createdAt: DateTime.now(),
       ));
       _log(f.id, currentUserId!, 'Mencatat saldo awal', '${rp(openingBalance)} · terkumpul sejak ${fmtDate(when)}');
+      // otomatis: rekap dihitung sejak tanggal saldo awal, dan minggu-minggu sebelum
+      // tagihan pertama dianggap sudah lunas lewat saldo awal
+      final plan = plans.where((x) => x.fundId == f.id && x.freq != Freq.once).firstOrNull;
+      if (plan != null && dateOnly(when).isBefore(dateOnly(plan.start))) {
+        plan.countFrom = dateOnly(when);
+        plan.coveredUntil = dateOnly(_dueFor(plan, 0)).subtract(const Duration(days: 1));
+      }
     }
     _commit();
     return f;

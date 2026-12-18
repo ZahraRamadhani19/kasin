@@ -16,7 +16,9 @@ import '../widgets/motion.dart';
 /// isi = tanggal bayar. Pemilik/bendahara bisa langsung mencentang siapa yang sudah bayar.
 class RecapScreen extends StatefulWidget {
   final String fundId;
-  const RecapScreen({super.key, required this.fundId});
+  /// Langsung buka pengaturan "rekap dari awal kas" (dipakai dari banner saldo awal).
+  final bool openHistory;
+  const RecapScreen({super.key, required this.fundId, this.openHistory = false});
 
   @override
   State<RecapScreen> createState() => _RecapScreenState();
@@ -26,6 +28,7 @@ class _RecapScreenState extends State<RecapScreen> {
   String? _planId;
   final _hScroll = ScrollController();
   bool _scrolled = false;
+  bool _historyOpened = false;
 
   static const _noW = 44.0;
   static const _nameW = 150.0;
@@ -126,6 +129,12 @@ class _RecapScreenState extends State<RecapScreen> {
       mi++;
     }
 
+    if (widget.openHistory && !_historyOpened && manage) {
+      _historyOpened = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _editHistory(context, s, plan);
+      });
+    }
     if (!_scrolled) {
       _scrolled = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {

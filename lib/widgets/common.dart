@@ -18,25 +18,72 @@ import 'motion.dart';
 
 // ================================================================ feedback
 
-void showResult(BuildContext context, OpResult r) {
-  ScaffoldMessenger.of(context)
-    ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(
-      content: Text(r.message),
-      backgroundColor: r.ok ? const Color(0xFF2A0A1E) : kBad,
-      behavior: SnackBarBehavior.floating,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-    ));
-}
+void showResult(BuildContext context, OpResult r) =>
+    _overlayToast(context, r.message, r.ok ? const Color(0xFF2A0A1E) : kBad, r.ok ? Icons.check_circle_rounded : Icons.error_rounded);
 
-void toast(BuildContext context, String message) {
-  ScaffoldMessenger.of(context)
-    ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(
-      content: Text(message),
-      behavior: SnackBarBehavior.floating,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-    ));
+void toast(BuildContext context, String message) => _overlayToast(context, message, const Color(0xFF2A0A1E), Icons.info_rounded);
+
+OverlayEntry? _toastEntry;
+
+/// Pesan melayang di lapisan paling atas, jadi tidak pernah tertutup lembar bawah / dialog.
+void _overlayToast(BuildContext context, String message, Color bg, IconData icon) {
+  final overlay = Overlay.maybeOf(context, rootOverlay: true);
+  if (overlay == null) return;
+  _toastEntry?.remove();
+  late final OverlayEntry entry;
+  entry = OverlayEntry(
+    builder: (ctx) => Positioned(
+      left: 16,
+      right: 16,
+      bottom: 24 + MediaQuery.viewInsetsOf(ctx).bottom,
+      child: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 560),
+            child: TweenAnimationBuilder<double>(
+              tween: Tween(begin: 0, end: 1),
+              duration: const Duration(milliseconds: 320),
+              curve: Curves.easeOutBack,
+              builder: (_, v, child) => Opacity(
+                opacity: v.clamp(0.0, 1.0),
+                child: Transform.translate(offset: Offset(0, 30 * (1 - v)), child: child),
+              ),
+              child: Material(
+                color: bg,
+                elevation: 10,
+                borderRadius: BorderRadius.circular(16),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(16),
+                  onTap: () {
+                    if (_toastEntry == entry) {
+                      entry.remove();
+                      _toastEntry = null;
+                    }
+                  },
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                    child: Row(children: [
+                      Icon(icon, color: Colors.white, size: 20),
+                      const SizedBox(width: 10),
+                      Expanded(child: Text(message, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600))),
+                    ]),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+  _toastEntry = entry;
+  overlay.insert(entry);
+  Future.delayed(const Duration(milliseconds: 3200), () {
+    if (_toastEntry == entry) {
+      entry.remove();
+      _toastEntry = null;
+    }
+  });
 }
 
 Future<bool> confirm(BuildContext context, {required String title, required String message, String ok = 'Ya', bool danger = false}) async {

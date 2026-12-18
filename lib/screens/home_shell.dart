@@ -1016,235 +1016,323 @@ class FundsPage extends StatelessWidget {
 
 // ================================================================ Tagihan
 
-class MyBillsPage extends StatelessWidget {
+class MyBillsPage extends StatefulWidget {
   const MyBillsPage({super.key});
+
+  @override
+  State<MyBillsPage> createState() => _MyBillsPageState();
+}
+
+class _MyBillsPageState extends State<MyBillsPage> {
+  String? _fundId;
+  int _tab = 0; // 0 perlu dibayar · 1 menunggu · 2 riwayat
 
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
     final p = context.pal;
     final desktop = Screen.isDesktop(context);
-    final all = s.myBills();
-    final open = all.where(s.isOpen).toList();
-    final pending = all.where((b) => b.status == BillStatus.pending).toList();
-    final done = all.where((b) => b.status == BillStatus.paid || b.status == BillStatus.waived).toList().reversed.take(15).toList();
-    final byFund = <String, List<Bill>>{};
-    for (final b in open) {
-      byFund.putIfAbsent(b.fundId, () => []).add(b);
-    }
-    final total = open.fold(0, (a, b) => a + b.amount);
-    final lateTotal = open.where((b) => s.statusOf(b) == BillStatus.overdue).fold(0, (a, b) => a + b.amount);
+    final funds = s.myFunds.where((f) => f.mode != FundMode.bebas).toList();
 
-    Widget fundPanel(String fundId, List<Bill> list) {
-      final fund = s.fundById(fundId)!;
-      final color = Color(fund.color);
-      return Panel(
-        padding: EdgeInsets.zero,
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Container(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-            decoration: BoxDecoration(
-              gradient: LinearGradient(colors: [color, shiftHue(color, 28, lighten: 0.04)]),
-            ),
-            child: Row(children: [
-              const Icon(Icons.account_balance_wallet_rounded, color: Colors.white, size: 18),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(fund.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
-              ),
-              Text(rp(list.fold(0, (a, b) => a + b.amount)), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
-            ]),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              for (final b in list)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 6),
-                  child: Row(children: [
-                    Expanded(
-                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text(b.period, style: const TextStyle(fontWeight: FontWeight.w700)),
-                        Text('${rp(b.amount)} · ${fmtDate(b.due)}', style: TextStyle(color: p.muted, fontSize: 12)),
-                      ]),
-                    ),
-                    const SizedBox(width: 8),
-                    BillPill(s.statusOf(b)),
-                  ]),
-                ),
-              const SizedBox(height: 8),
-              Row(children: [
-                Expanded(
-                  flex: 3,
-                  child: FilledButton.icon(
-                    onPressed: () => showQuickPay(context, fundId),
-                    icon: const Icon(Icons.bolt_rounded),
-                    label: const FittedBox(child: Text('Bayar cepat', style: TextStyle(fontWeight: FontWeight.w800))),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  flex: 2,
-                  child: OutlinedButton(
-                    style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 8)),
-                    onPressed: () => Navigator.push(context, pageRoute((_) => PayScreen(fundId: fundId))),
-                    child: const FittedBox(child: Text('Lainnya')),
-                  ),
-                ),
-              ]),
-              const SizedBox(height: 6),
-              TextButton.icon(
-                style: TextButton.styleFrom(foregroundColor: color),
-                onPressed: () => showModalBottomSheet(
-                  context: context,
-                  showDragHandle: true,
-                  isScrollControlled: true,
-                  backgroundColor: p.surface,
-                  builder: (_) => CashHandoverSheet(fundId: fundId, bills: list),
-                ),
-                icon: const Icon(Icons.payments_rounded),
-                label: const Text('Sudah kasih uang tunai ke bendahara', style: TextStyle(fontWeight: FontWeight.w800)),
-              ),
-            ]),
-          ),
+    if (funds.isEmpty) {
+      return Backdrop(
+        child: ListView(padding: const EdgeInsets.all(20), children: const [
+          PageTitle('Tagihan saya', subtitle: 'Belum ada kas dengan iuran.'),
+          SizedBox(height: 20),
+          EmptyState(icon: Icons.receipt_long_rounded, text: 'Tagihan muncul otomatis saat kas punya jadwal iuran.'),
         ]),
       );
     }
+    // kas yang dipilih: default kas yang paling banyak tagihan terbukanya
+    if (_fundId == null || !funds.any((f) => f.id == _fundId)) {
+      funds.sort((a, b) => s.openBillsOfMember(s.myMembership(b.id)!.id).length.compareTo(s.openBillsOfMember(s.myMembership(a.id)!.id).length));
+      _fundId = funds.first.id;
+    }
+    final fund = s.fundById(_fundId!)!;
+    final color = Color(fund.color);
+    final me = s.myMembership(fund.id)!;
+    final mine = s.bills.where((b) => b.membershipId == me.id).toList()..sort((a, b) => a.due.compareTo(b.due));
+    final open = mine.where(s.isOpen).toList();
+    final pending = mine.where((b) => b.status == BillStatus.pending).toList();
+    final done = mine.where((b) => b.status == BillStatus.paid || b.status == BillStatus.waived).toList().reversed.toList();
+    final total = open.fold(0, (a, b) => a + b.amount);
+    final late = open.where((b) => s.statusOf(b) == BillStatus.overdue).toList();
+    final lateTotal = late.fold(0, (a, b) => a + b.amount);
+    final paidTotal = done.where((b) => b.status == BillStatus.paid).fold(0, (a, b) => a + b.amount);
+    final plan = s.recurringPlan(fund.id);
 
-    final summary = Row(children: [
-      Expanded(child: StatBox(label: 'Total tagihan', value: rp(total), icon: Icons.receipt_long_rounded, color: p.primaryText)),
-      const SizedBox(width: 10),
-      Expanded(child: StatBox(label: 'Terlambat', value: rp(lateTotal), icon: Icons.alarm_rounded, color: lateTotal > 0 ? kBad : kGood)),
-      const SizedBox(width: 10),
-      Expanded(child: StatBox(label: 'Menunggu', value: '${pending.length}', icon: Icons.hourglass_top_rounded, color: kWarn)),
-    ]);
-
-    final history = Panel(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Column(children: [
-        for (final b in done)
-          ListTile(
-            dense: true,
-            leading: Container(width: 10, height: 10, decoration: BoxDecoration(color: Color(s.fundById(b.fundId)!.color), shape: BoxShape.circle)),
-            title: Text('${s.fundById(b.fundId)!.name} · ${b.period}',
-                maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600)),
-            subtitle: Text(b.status == BillStatus.waived ? 'Dibebaskan: ${b.waiveReason ?? '-'}' : rp(b.amount), style: TextStyle(color: p.muted)),
-            trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-              BillPill(b.status),
-              if (b.status == BillStatus.paid && b.paymentId != null && s.paymentById(b.paymentId!) != null)
-                IconButton(
-                  tooltip: 'Kuitansi',
-                  icon: const Icon(Icons.receipt_rounded),
-                  onPressed: () => showReceipt(context, s.paymentById(b.paymentId!)!),
+    Widget fundChip(Fund f) {
+      final sel = f.id == _fundId;
+      final c = Color(f.color);
+      final n = s.openBillsOfMember(s.myMembership(f.id)!.id).length;
+      return PressScale(
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: () => setState(() {
+            _fundId = f.id;
+            _tab = 0;
+          }),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 250),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(16),
+              gradient: sel ? LinearGradient(colors: [c, shiftHue(c, 28, lighten: 0.04)]) : null,
+              color: sel ? null : p.surface,
+              border: Border.all(color: sel ? Colors.transparent : fade(c, .4)),
+              boxShadow: sel ? [BoxShadow(color: fade(c, .35), blurRadius: 14, offset: const Offset(0, 6))] : null,
+            ),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Icon(Icons.account_balance_wallet_rounded, size: 18, color: sel ? Colors.white : c),
+              const SizedBox(width: 8),
+              Text(f.name, style: TextStyle(fontWeight: FontWeight.w900, color: sel ? Colors.white : p.ink)),
+              if (n > 0) ...[
+                const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                  decoration: BoxDecoration(color: sel ? Colors.white : kBad, borderRadius: BorderRadius.circular(10)),
+                  child: Text('$n', style: TextStyle(color: sel ? kBad : Colors.white, fontSize: 11.5, fontWeight: FontWeight.w900)),
                 ),
+              ],
             ]),
           ),
+        ),
+      );
+    }
+
+    Widget stat(String label, String value, IconData icon) => Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Icon(icon, size: 14, color: Colors.white70),
+              const SizedBox(width: 4),
+              Flexible(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white70, fontSize: 12))),
+            ]),
+            const SizedBox(height: 2),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(value, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 18)),
+            ),
+          ]),
+        );
+
+    final hero = HeroCard(
+      color: color,
+      child: Stack(clipBehavior: Clip.none, children: [
+        const Positioned(left: -30, right: -30, top: -30, bottom: -30, child: MoneyRain(opacity: 0.18, count: 7)),
+        Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Expanded(
+              child: Text(fund.name, maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 17)),
+            ),
+            if (plan != null)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(20)),
+                child: Text('${rp(plan.amount)}${plan.freq.per}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 12)),
+              ),
+          ]),
+          const SizedBox(height: 12),
+          Text(open.isEmpty ? 'Semua tagihan lunas 🎉' : 'Harus dibayar', style: const TextStyle(color: Colors.white70, fontSize: 13)),
+          AnimatedMoney(total, style: const TextStyle(color: Colors.white, fontSize: 32, fontWeight: FontWeight.w900)),
+          const SizedBox(height: 12),
+          Row(children: [
+            stat('Terlambat', lateTotal == 0 ? 'Aman ✓' : rp(lateTotal), Icons.alarm_rounded),
+            stat('Menunggu dicek', '${pending.length}', Icons.hourglass_top_rounded),
+            stat('Sudah dibayar', rp(paidTotal), Icons.verified_rounded),
+          ]),
+          const SizedBox(height: 14),
+          Row(children: [
+            Expanded(
+              child: FilledButton.icon(
+                style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: color, minimumSize: const Size.fromHeight(46)),
+                onPressed: () => showQuickPay(context, fund.id),
+                icon: const Icon(Icons.bolt_rounded),
+                label: FittedBox(child: Text(open.isEmpty ? 'Bayar di muka' : 'Bayar sekarang', style: const TextStyle(fontWeight: FontWeight.w900))),
+              ),
+            ),
+            if (plan != null) ...[
+              const SizedBox(width: 10),
+              Expanded(
+                child: OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.white, side: const BorderSide(color: Colors.white70), minimumSize: const Size.fromHeight(46)),
+                  onPressed: () => Navigator.push(context, pageRoute((_) => RecapScreen(fundId: fund.id))),
+                  icon: const Icon(Icons.table_chart_rounded),
+                  label: const FittedBox(child: Text('Rekap iuran', style: TextStyle(fontWeight: FontWeight.w900))),
+                ),
+              ),
+            ],
+          ]),
+        ]),
       ]),
     );
+
+    Widget tabBtn(int i, String label, int count, Color c) {
+      final sel = _tab == i;
+      return Expanded(
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: () => setState(() => _tab = i),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 220),
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            decoration: BoxDecoration(
+              color: sel ? p.surface : Colors.transparent,
+              borderRadius: BorderRadius.circular(14),
+              boxShadow: sel ? [BoxShadow(color: fade(c, .25), blurRadius: 10, offset: const Offset(0, 4))] : null,
+            ),
+            child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              Flexible(
+                child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontWeight: FontWeight.w900, color: sel ? c : p.muted, fontSize: 13)),
+              ),
+              if (count > 0) ...[
+                const SizedBox(width: 6),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                  decoration: BoxDecoration(color: fade(c, sel ? .9 : .2), borderRadius: BorderRadius.circular(10)),
+                  child: Text('$count', style: TextStyle(color: sel ? Colors.white : c, fontSize: 11, fontWeight: FontWeight.w900)),
+                ),
+              ],
+            ]),
+          ),
+        ),
+      );
+    }
+
+    Widget billRow(Bill b, int i) {
+      final st = s.statusOf(b);
+      final c = switch (st) {
+        BillStatus.overdue => kBad,
+        BillStatus.pending => kWarn,
+        BillStatus.paid => kGood,
+        _ => color,
+      };
+      final pay = b.paymentId == null || b.paymentId == kSaldoAwal ? null : s.paymentById(b.paymentId!);
+      return FadeSlideIn(
+        index: i,
+        child: Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: Panel(
+            onTap: () {
+              if (st == BillStatus.paid && pay != null) {
+                showReceipt(context, pay);
+              } else if (s.isOpen(b)) {
+                showQuickPay(context, fund.id);
+              }
+            },
+            child: Row(children: [
+              Container(
+                width: 46,
+                height: 46,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(14),
+                  gradient: LinearGradient(colors: [c, shiftHue(c, 24, lighten: 0.05)]),
+                ),
+                child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                  Text('${b.due.day}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 16, height: 1)),
+                  Text(monthShort(b.due.month), style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w700)),
+                ]),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(b.period, style: const TextStyle(fontWeight: FontWeight.w800)),
+                  Text(
+                    switch (st) {
+                      BillStatus.paid when b.paymentId == kSaldoAwal => '${rp(b.amount)} · lunas sebelum pakai KASIN',
+                      BillStatus.paid => '${rp(b.amount)} · dibayar ${b.paidAt == null ? '' : fmtDate(b.paidAt!)}${pay == null ? '' : ' · ${pay.method.label}'}',
+                      BillStatus.waived => 'Dibebaskan: ${b.waiveReason ?? '-'}',
+                      BillStatus.pending => '${rp(b.amount)} · menunggu dicek bendahara',
+                      _ => '${rp(b.amount)} · jatuh tempo ${fmtDate(b.due)}',
+                    },
+                    style: TextStyle(color: p.muted, fontSize: 12),
+                  ),
+                ]),
+              ),
+              const SizedBox(width: 8),
+              BillPill(st),
+              if (st == BillStatus.paid && pay != null) ...[
+                const SizedBox(width: 4),
+                Icon(Icons.receipt_rounded, color: p.muted, size: 20),
+              ],
+            ]),
+          ),
+        ),
+      );
+    }
+
+    final list = switch (_tab) { 0 => open, 1 => pending, _ => done };
+    final emptyText = switch (_tab) {
+      0 => 'Tidak ada tagihan yang harus dibayar di ${fund.name}. Mantap! 🎉',
+      1 => 'Tidak ada pembayaran yang sedang dicek.',
+      _ => 'Belum ada riwayat pembayaran.',
+    };
 
     return Backdrop(
       child: ListView(
         padding: EdgeInsets.fromLTRB(desktop ? 36 : 20, desktop ? 28 : 16, desktop ? 36 : 20, 28),
         children: [
           MaxWidth(
-            maxWidth: 1240,
+            maxWidth: 900,
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              FadeSlideIn(
-                child: PageTitle('Tagihan saya',
-                    subtitle: open.isEmpty ? 'Tidak ada tagihan yang harus dibayar.' : 'Dari ${byFund.length} kas yang kamu ikuti'),
-              ),
-              const SizedBox(height: 16),
-              FadeSlideIn(index: 1, child: summary),
-              if (s.myFunds.any((f) => s.recurringPlan(f.id) != null)) ...[
-                const SizedBox(height: 12),
+              const FadeSlideIn(child: PageTitle('Tagihan saya', subtitle: 'Pilih kas untuk melihat tagihannya')),
+              const SizedBox(height: 14),
+              if (funds.length > 1) ...[
                 FadeSlideIn(
-                  index: 2,
-                  child: Wrap(spacing: 10, runSpacing: 10, children: [
-                    for (final f in s.myFunds.where((f) => s.recurringPlan(f.id) != null))
-                      PressScale(
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(18),
-                          onTap: () => Navigator.push(context, pageRoute((_) => RecapScreen(fundId: f.id))),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(18),
-                              gradient: LinearGradient(colors: [Color(f.color), const Color(0xFF7C3AED)]),
-                              boxShadow: [BoxShadow(color: fade(Color(f.color), .3), blurRadius: 14, offset: const Offset(0, 6))],
-                            ),
-                            child: Row(mainAxisSize: MainAxisSize.min, children: [
-                              const Icon(Icons.table_chart_rounded, color: Colors.white, size: 20),
-                              const SizedBox(width: 8),
-                              Text('Rekap iuran · ${f.name}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900)),
-                              const SizedBox(width: 6),
-                              const Icon(Icons.arrow_forward_rounded, color: Colors.white, size: 18),
-                            ]),
-                          ),
-                        ),
-                      ),
-                  ]),
-                ),
-              ],
-              if (byFund.isEmpty && s.myFunds.any((f) => s.recurringPlan(f.id) != null)) ...[
-                const SizedBox(height: 16),
-                FadeSlideIn(
-                  index: 2,
-                  child: HeroCard(
-                    color: const Color(0xFF6D28D9),
+                  index: 1,
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    clipBehavior: Clip.none,
                     child: Row(children: [
-                      const Icon(Icons.fast_forward_rounded, color: Colors.white, size: 34),
-                      const SizedBox(width: 14),
-                      const Expanded(
-                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          Text('Lunas semua! Mau bayar di muka?', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 16)),
-                          Text('Bayar untuk minggu/bulan berikutnya sekarang, biar streak aman.',
-                              style: TextStyle(color: Colors.white, fontSize: 12.5)),
-                        ]),
-                      ),
-                      const SizedBox(width: 8),
-                      FilledButton(
-                        style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: const Color(0xFF6D28D9)),
-                        onPressed: () => payNow(context, const []),
-                        child: const Text('Bayar', style: TextStyle(fontWeight: FontWeight.w900)),
-                      ),
+                      for (final f in funds) Padding(padding: const EdgeInsets.only(right: 10), child: fundChip(f)),
                     ]),
                   ),
                 ),
+                const SizedBox(height: 14),
               ],
-              if (byFund.isNotEmpty) ...[
-                const SectionTitle('Perlu dibayar'),
-                LayoutBuilder(builder: (context, c) {
-                  final cols = c.maxWidth >= 900 ? 2 : 1;
-                  final w = (c.maxWidth - (cols - 1) * 16) / cols;
-                  final entries = byFund.entries.toList();
-                  return Wrap(spacing: 16, runSpacing: 16, children: [
-                    for (var i = 0; i < entries.length; i++)
-                      SizedBox(width: w, child: FadeSlideIn(index: i + 2, child: fundPanel(entries[i].key, entries[i].value))),
-                  ]);
-                }),
-              ],
-              if (pending.isNotEmpty) ...[
-                const SectionTitle('Menunggu verifikasi'),
-                Panel(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: Column(children: [
-                    for (final b in pending)
-                      ListTile(
-                        leading: const IconTile(Icons.hourglass_top_rounded, color: kWarn, size: 38),
-                        title: Text('${s.fundById(b.fundId)!.name} · ${b.period}',
-                            maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
-                        subtitle: Text(rp(b.amount), style: TextStyle(color: p.muted)),
-                        trailing: const BillPill(BillStatus.pending),
-                      ),
+              FadeSlideIn(index: 2, child: hero),
+              const SizedBox(height: 16),
+              FadeSlideIn(
+                index: 3,
+                child: Container(
+                  padding: const EdgeInsets.all(5),
+                  decoration: BoxDecoration(color: fade(color, .1), borderRadius: BorderRadius.circular(18)),
+                  child: Row(children: [
+                    tabBtn(0, 'Perlu dibayar', open.length, late.isNotEmpty ? kBad : color),
+                    tabBtn(1, 'Dicek', pending.length, kWarn),
+                    tabBtn(2, 'Riwayat', 0, kGood),
                   ]),
                 ),
+              ),
+              const SizedBox(height: 14),
+              if (_tab == 0 && open.isNotEmpty) ...[
+                TextButton.icon(
+                  style: TextButton.styleFrom(foregroundColor: color, alignment: Alignment.centerLeft),
+                  onPressed: () => showModalBottomSheet(
+                    context: context,
+                    showDragHandle: true,
+                    isScrollControlled: true,
+                    backgroundColor: p.surface,
+                    builder: (_) => CashHandoverSheet(fundId: fund.id, bills: open),
+                  ),
+                  icon: const Icon(Icons.payments_rounded),
+                  label: const Text('Sudah kasih uang tunai ke bendahara? Tandai di sini', style: TextStyle(fontWeight: FontWeight.w800)),
+                ),
+                const SizedBox(height: 6),
               ],
-              if (done.isNotEmpty) ...[
-                const SectionTitle('Riwayat'),
-                history,
-              ],
-              if (all.isEmpty)
-                const EmptyState(icon: Icons.receipt_long_rounded, text: 'Belum ada tagihan. Tagihan muncul otomatis saat kas punya jadwal iuran.'),
+              AnimatedSwitcher(
+                duration: const Duration(milliseconds: 280),
+                child: Column(
+                  key: ValueKey('${fund.id}-$_tab'),
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: list.isEmpty
+                      ? [EmptyState(icon: _tab == 2 ? Icons.history_rounded : Icons.celebration_rounded, text: emptyText)]
+                      : [for (final (i, b) in list.take(_tab == 2 ? 60 : 200).indexed) billRow(b, i)],
+                ),
+              ),
             ]),
           ),
         ],
@@ -1366,61 +1454,96 @@ class _CashHandoverSheetState extends State<CashHandoverSheet> {
 
 /// Tombol Bayar: kalau ada tagihan, bayar itu. Kalau sudah lunas semua,
 /// tawarkan bayar di muka untuk minggu/bulan berikutnya.
+/// Tombol "Bayar" di Beranda: pilih dulu kas mana yang mau dibayar
+/// (kalau ikut lebih dari satu kas), lalu buka lembar bayar kas itu.
 void payNow(BuildContext context, List<Bill> open) {
-  if (open.isNotEmpty) {
-    showQuickPay(context, open.first.fundId);
-    return;
-  }
   final s = context.read<AppState>();
-  final funds = s.myFunds.where((f) => s.recurringPlan(f.id) != null).toList();
+  final funds = s.myFunds.where((f) => f.mode != FundMode.bebas && s.recurringPlan(f.id) != null).toList();
   if (funds.isEmpty) {
-    toast(context, 'Semua tagihanmu sudah lunas!');
+    toast(context, 'Belum ada kas dengan iuran.');
     return;
   }
   if (funds.length == 1) {
-    toast(context, 'Tagihanmu lunas 🎉 Mau bayar di muka untuk periode berikutnya?');
     showQuickPay(context, funds.first.id);
     return;
   }
+  List<Bill> openOf(Fund f) => s.openBillsOfMember(s.myMembership(f.id)!.id);
+  // kas dengan tagihan terlambat / paling banyak tagihan di atas
+  funds.sort((a, b) {
+    final la = openOf(a).where((x) => s.statusOf(x) == BillStatus.overdue).length;
+    final lb = openOf(b).where((x) => s.statusOf(x) == BillStatus.overdue).length;
+    if (la != lb) return lb.compareTo(la);
+    return openOf(b).length.compareTo(openOf(a).length);
+  });
   final p = context.pal;
   showModalBottomSheet(
     context: context,
     showDragHandle: true,
+    isScrollControlled: true,
     backgroundColor: p.surface,
     builder: (ctx) => SafeArea(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          const Text('Semua tagihanmu lunas 🎉', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900)),
+          const Text('Bayar kas yang mana? 💸', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900)),
           const SizedBox(height: 4),
-          Text('Mau bayar di muka? Pilih kasnya:', style: TextStyle(color: p.muted)),
-          const SizedBox(height: 12),
-          for (final f in funds)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Panel(
-                onTap: () {
-                  Navigator.pop(ctx);
-                  showQuickPay(context, f.id);
-                },
-                child: Row(children: [
-                  Container(
-                    width: 40,
-                    height: 40,
-                    decoration: BoxDecoration(color: Color(f.color), borderRadius: BorderRadius.circular(13)),
-                    child: const Icon(Icons.fast_forward_rounded, color: Colors.white, size: 20),
+          Text('Pilih kasnya dulu, nanti tinggal atur mau bayar berapa minggu.', style: TextStyle(color: p.muted, fontSize: 13)),
+          const SizedBox(height: 14),
+          for (final (i, f) in funds.indexed)
+            Builder(builder: (_) {
+              final list = openOf(f);
+              final late = list.where((x) => s.statusOf(x) == BillStatus.overdue).length;
+              final total = list.fold(0, (a, x) => a + x.amount);
+              final c = Color(f.color);
+              return FadeSlideIn(
+                index: i,
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: PressScale(
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(20),
+                      onTap: () {
+                        Navigator.pop(ctx);
+                        showQuickPay(context, f.id);
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(20),
+                          gradient: LinearGradient(colors: [c, shiftHue(c, 28, lighten: 0.04)]),
+                          boxShadow: [BoxShadow(color: fade(c, .3), blurRadius: 14, offset: const Offset(0, 6))],
+                        ),
+                        child: Row(children: [
+                          Container(
+                            width: 44,
+                            height: 44,
+                            decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(14)),
+                            child: Icon(list.isEmpty ? Icons.fast_forward_rounded : Icons.bolt_rounded, color: Colors.white),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                              Text(f.name, maxLines: 1, overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 15.5)),
+                              Text(
+                                list.isEmpty
+                                    ? 'Lunas semua · bisa bayar di muka'
+                                    : '${list.length} tagihan${late > 0 ? ' · $late terlambat' : ''}',
+                                style: const TextStyle(color: Colors.white70, fontSize: 12.5, fontWeight: FontWeight.w600),
+                              ),
+                            ]),
+                          ),
+                          if (total > 0)
+                            Text(rp(total), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 15)),
+                          const SizedBox(width: 6),
+                          const Icon(Icons.chevron_right_rounded, color: Colors.white),
+                        ]),
+                      ),
+                    ),
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(f.name, style: const TextStyle(fontWeight: FontWeight.w800)),
-                      Text('${rp(s.recurringPlan(f.id)!.amount)}${s.recurringPlan(f.id)!.freq.per}', style: TextStyle(color: p.muted, fontSize: 12.5)),
-                    ]),
-                  ),
-                  Icon(Icons.chevron_right_rounded, color: p.muted),
-                ]),
-              ),
-            ),
+                ),
+              );
+            }),
         ]),
       ),
     ),

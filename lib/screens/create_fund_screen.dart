@@ -308,6 +308,24 @@ class _CreateFundScreenState extends State<CreateFundScreen> {
                     first: DateTime.now().subtract(const Duration(days: 365 * 5))),
                 Text('Dicatat sebagai "Saldo awal" di riwayat transaksi, jadi tetap transparan.',
                     style: TextStyle(color: context.pal.muted, fontSize: 12)),
+                if (_mode == FundMode.rutin) ...[
+                  const SizedBox(height: 8),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(color: fade(kGood, .1), borderRadius: BorderRadius.circular(14), border: Border.all(color: fade(kGood, .35))),
+                    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      const Icon(Icons.auto_awesome_rounded, color: kGood, size: 20),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Otomatis: rekap iuran dimulai ${fmtDate(_openingDate)}, dan semua minggu sebelum tagihan pertama (${fmtDate(_start)}) '
+                          'dianggap LUNAS lewat saldo awal. Jadi atur "Mulai tagihan pertama" ke minggu pertama yang belum dibayar.',
+                          style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, height: 1.35),
+                        ),
+                      ),
+                    ]),
+                  ),
+                ],
               ],
             ]),
           ),
