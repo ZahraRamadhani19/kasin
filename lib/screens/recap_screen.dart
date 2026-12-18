@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../models/models.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
+import '../utils/backup.dart';
 import '../utils/format.dart';
 import '../widgets/common.dart';
 import '../widgets/decor.dart';
@@ -152,6 +153,24 @@ class _RecapScreenState extends State<RecapScreen> {
         backgroundColor: Colors.transparent,
         surfaceTintColor: Colors.transparent,
         title: const Text('Rekap iuran', style: TextStyle(fontWeight: FontWeight.w900)),
+        actions: [
+          if (periods.isNotEmpty && members.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(right: 10),
+              child: FilledButton.icon(
+                style: FilledButton.styleFrom(backgroundColor: kGood),
+                icon: const Icon(Icons.download_rounded, size: 18),
+                label: const Text('Excel', style: TextStyle(fontWeight: FontWeight.w900)),
+                onPressed: () async {
+                  try {
+                    await shareCsvBackup(_fileName(fund), _csv(s, fund, data, members, periods, memberTotal, periodTotal, grand));
+                  } catch (e) {
+                    if (context.mounted) toast(context, 'Gagal membuat file: $e');
+                  }
+                },
+              ),
+            ),
+        ],
       ),
       extendBodyBehindAppBar: false,
       body: Backdrop(
@@ -277,6 +296,51 @@ class _RecapScreenState extends State<RecapScreen> {
         ),
       ),
     );
+  }
+
+  String _fileName(Fund fund) {
+    final clean = fund.name.replaceAll(RegExp(r'[^A-Za-z0-9]+'), '-').replaceAll(RegExp(r'^-+|-+$'), '');
+    final d = DateTime.now();
+    return 'Rekap-${clean.isEmpty ? 'kas' : clean}-${d.year}-${_two(d.month)}-${_two(d.day)}.csv';
+  }
+
+  /// Tabel rekap ala spreadsheet (dibuka di Excel / Google Sheets), pemisah titik koma.
+  String _csv(AppState s, Fund fund, ComplianceData data, List<Membership> members, List<Period> periods,
+      Map<String, int> memberTotal, Map<int, int> periodTotal, int grand) {
+    String c(Object? v) {
+      final t = (v ?? '').toString().replaceAll('\n', ' ');
+      return (t.contains(';') || t.contains('"')) ? '"${t.replaceAll('"', '""')}"' : t;
+    }
+
+    final out = StringBuffer();
+    void row(List<Object?> cells) => out.writeln(cells.map(c).join(';'));
+    row(['REKAP IURAN ${fund.name.toUpperCase()}']);
+    row(['Diunduh ${fmtDateTime(DateTime.now())}']);
+    row([]);
+    // baris 1: nama bulan (diulang di tiap kolom minggunya supaya mudah difilter)
+    row(['NO', 'NAMA', for (final pr in periods) '${monthName(pr.due.month).toUpperCase()} ${pr.due.year}', 'TOTAL']);
+    row(['', '', for (final pr in periods) '${_head(pr).$1} (${_head(pr).$2})', 'per orang']);
+    final today = dateOnly(DateTime.now());
+    for (final (i, m) in members.indexed) {
+      row([
+        '${i + 1}',
+        m.displayName,
+        for (final pr in periods)
+          () {
+            final b = data.cells['${m.id}|${pr.index}'];
+            if (b == null) return '-';
+            final st = s.statusOf(b);
+            if (st == BillStatus.paid && b.paymentId == kSaldoAwal) return 'Lunas (saldo awal)';
+            if (st == BillStatus.paid) return b.paidAt == null ? 'Lunas' : 'Lunas ${_two(b.paidAt!.day)}/${_two(b.paidAt!.month)}/${b.paidAt!.year}';
+            if (st == BillStatus.pending) return 'Dicek';
+            if (st == BillStatus.waived) return 'Bebas';
+            return dateOnly(b.due).isAfter(today) ? '-' : 'Belum';
+          }(),
+        memberTotal[m.id] ?? 0,
+      ]);
+    }
+    row(['', 'TERKUMPUL', for (final pr in periods) periodTotal[pr.index] ?? 0, grand]);
+    return out.toString();
   }
 
   // ============================================================ bagian atas

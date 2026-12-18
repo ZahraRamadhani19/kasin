@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../data/templates.dart';
 import '../models/models.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
@@ -14,7 +15,6 @@ import '../widgets/motion.dart';
 import 'activity_screen.dart';
 import 'approvals_screen.dart';
 import 'auth_screens.dart';
-import 'compliance_screen.dart';
 import 'create_fund_screen.dart';
 import 'fund_detail_screen.dart';
 import 'pay_screen.dart';
@@ -462,11 +462,7 @@ class DashboardPage extends StatelessWidget {
     final lateCount = open.where((b) => s.statusOf(b) == BillStatus.overdue).length;
     final upcoming = s.myBills().where((b) => s.statusOf(b) == BillStatus.unpaid).take(4).toList();
     final stats = s.myStats();
-    final pendingTotal = managed.fold(0, (a, f) => a + s.pendingIn(f.id));
-    final decisions = s.myDecisionCount;
     final desktop = Screen.isDesktop(context);
-    final groupFund = funds.where((f) => !s.isPersonal(f.id)).firstOrNull;
-    final manageFund = managed.where((f) => !s.isPersonal(f.id)).firstOrNull;
     void go(Widget w) => Navigator.push(context, pageRoute((_) => w));
 
     // ---------------------------------------------------- perlu tindakan
@@ -501,8 +497,8 @@ class DashboardPage extends StatelessWidget {
               icon: Icons.grid_view_rounded,
               color: kBad,
               title: '${c.lateMembers} anggota menunggak ${rp(c.arrearsTotal)}',
-              subtitle: '${f.name} · ingatkan lewat WhatsApp',
-              onTap: () => go(ComplianceScreen(fundId: f.id)),
+              subtitle: '${f.name} · lihat rekap & centang yang sudah bayar',
+              onTap: () => go(RecapScreen(fundId: f.id)),
             ));
           }
         }
@@ -524,45 +520,17 @@ class DashboardPage extends StatelessWidget {
       _SquareButton(icon: Icons.add_rounded, tooltip: 'Kas baru', onTap: () => showNewFundSheet(context)),
     ]);
 
-    final hero = HeroCard(
-      color: p.hero,
-      padding: const EdgeInsets.all(22),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          Expanded(
-            child: Text(managed.isEmpty ? 'Total tagihanmu' : 'Saldo yang kamu kelola',
-                style: TextStyle(color: p.heroMuted, fontSize: 13, fontWeight: FontWeight.w600)),
-          ),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-            decoration: BoxDecoration(color: Colors.white.withAlpha(36), borderRadius: BorderRadius.circular(20)),
-            child: Row(mainAxisSize: MainAxisSize.min, children: [
-              const Icon(Icons.verified_rounded, color: Colors.white, size: 14),
-              const SizedBox(width: 4),
-              Text('${funds.length} kas', style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w700)),
+    final hero = funds.isEmpty
+        ? HeroCard(
+            color: p.hero,
+            padding: const EdgeInsets.all(22),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Belum ada kas', style: TextStyle(color: p.heroMuted, fontSize: 13, fontWeight: FontWeight.w600)),
+              const SizedBox(height: 6),
+              Text('Buat kas baru atau gabung dengan kode 🎉', style: TextStyle(color: p.heroInk, fontSize: 20, fontWeight: FontWeight.w900)),
             ]),
-          ),
-        ]),
-        const SizedBox(height: 6),
-        FittedBox(
-          fit: BoxFit.scaleDown,
-          alignment: Alignment.centerLeft,
-          child: AnimatedMoney(managed.isEmpty ? openTotal : s.managedTotal,
-              style: TextStyle(color: p.heroInk, fontSize: desktop ? 40 : 32, fontWeight: FontWeight.w800, letterSpacing: -0.8)),
-        ),
-        const SizedBox(height: 2),
-        Text(
-          managed.isEmpty ? 'Dari ${funds.length} kas yang kamu ikuti' : 'Dari ${managed.length} kas · saldo tiap kas tetap terpisah',
-          style: TextStyle(color: p.heroMuted, fontSize: 12),
-        ),
-        const SizedBox(height: 16),
-        Row(children: [
-          Expanded(child: _HeroTile(icon: Icons.hourglass_top_rounded, label: 'Menunggu verifikasi', value: '+${rp(pendingTotal)}')),
-          const SizedBox(width: 10),
-          Expanded(child: _HeroTile(icon: Icons.how_to_vote_rounded, label: 'Pengajuan', value: decisions == 0 ? 'Tidak ada' : '$decisions menunggu')),
-        ]),
-      ]),
-    );
+          )
+        : _FundCarousel(funds: funds);
 
     final quick = Row(children: [
       Expanded(
@@ -581,13 +549,8 @@ class DashboardPage extends StatelessWidget {
           icon: Icons.auto_awesome_rounded,
           label: 'Rapor',
           color: const Color(0xFFF97316),
-          onTap: () {
-            if (groupFund == null) {
-              toast(context, 'Belum ada kas kelompok.');
-            } else {
-              go(RaporScreen(fundId: groupFund.id));
-            }
-          },
+          onTap: () => pickFundThen(context,
+              funds: funds, title: 'Rapor kas yang mana? ✨', onPick: (f) => go(RaporScreen(fundId: f.id))),
         ),
       ),
     ]);
@@ -681,14 +644,14 @@ class DashboardPage extends StatelessWidget {
         body: 'Lihat nilai kas dan anggota paling rajin, lalu pamerkan ke grup.',
         icon: Icons.auto_awesome_rounded,
         colors: const [Color(0xFF0284C7), Color(0xFF6D28D9)],
-        onTap: groupFund == null ? null : () => go(RaporScreen(fundId: groupFund.id)),
+        onTap: () => pickFundThen(context, funds: funds, title: 'Rapor kas yang mana? ✨', onPick: (f) => go(RaporScreen(fundId: f.id))),
       ),
       Promo(
         title: 'Ajak teman gabung kas',
         body: 'Bagikan kode undangan lewat WhatsApp, cukup sekali ketuk.',
         icon: Icons.group_add_rounded,
         colors: const [Color(0xFF059669), Color(0xFF0284C7)],
-        onTap: manageFund == null ? () => joinFundDialog(context) : () => showInvite(context, manageFund),
+        onTap: managed.isEmpty ? () => joinFundDialog(context) : () => pickFundThen(context, funds: managed, title: 'Undang ke kas yang mana? 🤝', onPick: (f) => showInvite(context, f)),
       ),
     ]);
 
@@ -908,6 +871,147 @@ class _SquareButton extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+/// Beranda: satu kartu per kas (bisa digeser), saldo tiap kas tidak digabung.
+class _FundCarousel extends StatefulWidget {
+  final List<Fund> funds;
+  const _FundCarousel({required this.funds});
+
+  @override
+  State<_FundCarousel> createState() => _FundCarouselState();
+}
+
+class _FundCarouselState extends State<_FundCarousel> {
+  final _pc = PageController(viewportFraction: .94);
+  int _page = 0;
+
+  @override
+  void dispose() {
+    _pc.dispose();
+    super.dispose();
+  }
+
+  Widget _chip(IconData icon, String text, {bool hot = false}) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(color: hot ? const Color(0x66FFD54F) : Colors.white24, borderRadius: BorderRadius.circular(20)),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(icon, size: 14, color: Colors.white),
+          const SizedBox(width: 5),
+          Text(text, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 12)),
+        ]),
+      );
+
+  Widget _card(BuildContext context, AppState s, Fund f) {
+    final c = Color(f.color);
+    final manage = s.canManage(f.id);
+    final me = s.myMembership(f.id);
+    final open = me == null ? const <Bill>[] : s.openBillsOfMember(me.id);
+    final late = open.where((b) => s.statusOf(b) == BillStatus.overdue).length;
+    final pendingIn = manage ? s.pendingIn(f.id) : 0;
+    final decisions = s.decisionCount(f.id);
+    return PressScale(
+      child: GestureDetector(
+        onTap: () => Navigator.push(context, pageRoute((_) => FundDetailScreen(fundId: f.id))),
+        child: Container(
+          margin: const EdgeInsets.symmetric(horizontal: 4),
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(28),
+            gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [c, shiftHue(c, 34, lighten: 0.02), const Color(0xFF4C1D95)]),
+            boxShadow: [BoxShadow(color: fade(c, .38), blurRadius: 26, offset: const Offset(0, 12))],
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Stack(clipBehavior: Clip.none, children: [
+            const Positioned(left: -40, right: -40, top: -40, bottom: -40, child: MoneyRain(opacity: 0.2, count: 8)),
+            Positioned(right: -6, top: -6, child: Opacity(opacity: .25, child: Bob(child: Icon(fundIcon(f), size: 64, color: Colors.white)))),
+            Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                Container(
+                  width: 34,
+                  height: 34,
+                  decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(11)),
+                  child: Icon(fundIcon(f), color: Colors.white, size: 18),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(f.name, maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 17)),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(20)),
+                  child: Text(s.myRole(f.id)?.label ?? '', style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w800)),
+                ),
+              ]),
+              const SizedBox(height: 14),
+              const Text('Saldo kas', style: TextStyle(color: Colors.white70, fontSize: 13)),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: AnimatedMoney(s.balance(f.id), style: const TextStyle(color: Colors.white, fontSize: 34, fontWeight: FontWeight.w900, letterSpacing: -0.8)),
+              ),
+              const SizedBox(height: 12),
+              Wrap(spacing: 8, runSpacing: 8, children: [
+                _chip(Icons.people_alt_rounded, '${s.membersOf(f.id).length} anggota'),
+                if (open.isNotEmpty)
+                  _chip(Icons.receipt_long_rounded, 'Tagihanmu ${rp(open.fold(0, (a, b) => a + b.amount))}${late > 0 ? ' · $late telat' : ''}', hot: late > 0)
+                else if (f.mode != FundMode.bebas)
+                  _chip(Icons.verified_rounded, 'Tagihanmu lunas'),
+                if (pendingIn > 0) _chip(Icons.hourglass_top_rounded, '+${rp(pendingIn)} dicek', hot: true),
+                if (decisions > 0) _chip(Icons.how_to_vote_rounded, '$decisions pengajuan', hot: true),
+              ]),
+            ]),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<AppState>();
+    final p = context.pal;
+    final funds = widget.funds;
+    if (_page >= funds.length) _page = 0;
+    return Column(children: [
+      SizedBox(
+        height: 236,
+        child: PageView.builder(
+          controller: _pc,
+          itemCount: funds.length,
+          onPageChanged: (i) => setState(() => _page = i),
+          itemBuilder: (_, i) => AnimatedBuilder(
+            animation: _pc,
+            builder: (_, child) {
+              var d = 0.0;
+              if (_pc.hasClients && _pc.position.haveDimensions) d = ((_pc.page ?? 0) - i).abs().clamp(0.0, 1.0);
+              return Transform.scale(scale: 1 - d * .06, child: Opacity(opacity: 1 - d * .35, child: child));
+            },
+            child: _card(context, s, funds[i]),
+          ),
+        ),
+      ),
+      if (funds.length > 1) ...[
+        const SizedBox(height: 10),
+        Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+          for (var i = 0; i < funds.length; i++)
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 250),
+              margin: const EdgeInsets.symmetric(horizontal: 3),
+              width: i == _page ? 22 : 8,
+              height: 8,
+              decoration: BoxDecoration(
+                color: i == _page ? Color(funds[i].color) : p.line,
+                borderRadius: BorderRadius.circular(8),
+              ),
+            ),
+        ]),
+        const SizedBox(height: 2),
+        Text('Geser untuk lihat kas lain · ketuk kartu untuk membuka', style: TextStyle(color: p.muted, fontSize: 11.5)),
+      ],
+    ]);
   }
 }
 
@@ -1544,6 +1648,73 @@ void payNow(BuildContext context, List<Bill> open) {
                 ),
               );
             }),
+        ]),
+      ),
+    ),
+  );
+}
+
+
+/// Kalau ikut lebih dari satu kas, tanya dulu kas yang mana (supaya tidak asal ambil kas pertama).
+void pickFundThen(BuildContext context, {required List<Fund> funds, required String title, required void Function(Fund) onPick}) {
+  if (funds.isEmpty) {
+    toast(context, 'Belum ada kas. Buat kas baru atau gabung dengan kode.');
+    return;
+  }
+  if (funds.length == 1) {
+    onPick(funds.first);
+    return;
+  }
+  final p = context.pal;
+  showModalBottomSheet(
+    context: context,
+    showDragHandle: true,
+    isScrollControlled: true,
+    backgroundColor: p.surface,
+    builder: (ctx) => SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text(title, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900)),
+          const SizedBox(height: 14),
+          for (final (i, f) in funds.indexed)
+            FadeSlideIn(
+              index: i,
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: PressScale(
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(20),
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      onPick(f);
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(20),
+                        gradient: LinearGradient(colors: [Color(f.color), shiftHue(Color(f.color), 28, lighten: 0.04)]),
+                        boxShadow: [BoxShadow(color: fade(Color(f.color), .3), blurRadius: 14, offset: const Offset(0, 6))],
+                      ),
+                      child: Row(children: [
+                        Container(
+                          width: 42,
+                          height: 42,
+                          decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(13)),
+                          child: Icon(fundIcon(f), color: Colors.white),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(f.name, maxLines: 1, overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 15.5)),
+                        ),
+                        const Icon(Icons.chevron_right_rounded, color: Colors.white),
+                      ]),
+                    ),
+                  ),
+                ),
+              ),
+            ),
         ]),
       ),
     ),

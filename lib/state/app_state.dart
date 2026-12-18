@@ -1340,6 +1340,7 @@ class AppState extends ChangeNotifier {
       if (m.userId != null) _notify([m.userId!], f.id, 'Permintaan bergabung ditolak', 'Pemilik ${f.name} belum menerima permintaanmu.');
     }
     _commit();
+    if (!accept) _revokeAccess(f.id, m.userId);
     return OpResult.done(accept ? '${m.displayName} diterima sebagai anggota.' : 'Permintaan ${m.displayName} ditolak.');
   }
 
@@ -1384,7 +1385,14 @@ class AppState extends ChangeNotifier {
     _log(m.fundId, currentUserId!, 'Mengeluarkan anggota', '${m.displayName} · tunggakan ${rp(arrearsOf(m.id))} tetap tercatat');
     if (m.userId != null) _notify([m.userId!], m.fundId, 'Kamu dikeluarkan dari kas', 'Kamu tidak lagi menjadi anggota ${fundById(m.fundId)?.name ?? 'kas'}.');
     _commit();
+    _revokeAccess(m.fundId, m.userId);
     return OpResult.done('${m.displayName} dikeluarkan. Riwayat pembayarannya tetap tersimpan.');
+  }
+
+  /// Setelah data tersimpan, cabut akses akun ini ke dokumen kas di server.
+  void _revokeAccess(String fundId, String? userId) {
+    if (!cloud || userId == null) return;
+    _sync = _sync.then((_) => Cloud.instance.removeMemberUid(fundId, userId)).catchError((Object _) {});
   }
 
   /// Bisa dihapus permanen kalau belum pernah ada uang masuk darinya.
@@ -1408,6 +1416,7 @@ class AppState extends ChangeNotifier {
     _log(m.fundId, currentUserId!, 'Menghapus anggota', m.displayName);
     if (m.userId != null) _notify([m.userId!], m.fundId, 'Kamu dihapus dari kas', 'Kamu tidak lagi menjadi anggota ${fund?.name ?? 'kas'}.');
     _commit();
+    _revokeAccess(m.fundId, m.userId);
     return OpResult.done('${m.displayName} dihapus dari kas.');
   }
 
@@ -1418,6 +1427,7 @@ class AppState extends ChangeNotifier {
     m.active = false;
     _log(fundId, currentUserId!, 'Keluar dari kas', m.displayName);
     _commit();
+    _revokeAccess(fundId, m.userId);
     return const OpResult.done('Kamu keluar dari kas.');
   }
 

@@ -186,6 +186,10 @@ class Cloud {
     return fid;
   }
 
+  /// Cabut akses baca/tulis seseorang ke kas (dikeluarkan / keluar sendiri).
+  Future<void> removeMemberUid(String fundId, String userId) =>
+      _funds.doc(fundId).update({'member_ids': FieldValue.arrayRemove([userId])});
+
   // ---------------------------------------------------------------- notifs
 
   Future<List<Map<String, dynamic>>> fetchNotifs() async {

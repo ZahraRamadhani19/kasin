@@ -14,7 +14,6 @@ import '../widgets/motion.dart';
 import 'activity_screen.dart';
 import 'approvals_screen.dart';
 import 'cash_checklist_screen.dart';
-import 'compliance_screen.dart';
 import 'fund_settings_screen.dart';
 import 'join_requests_screen.dart';
 import 'recap_screen.dart';
@@ -304,8 +303,6 @@ class _Header extends StatelessWidget {
         _Action(Icons.how_to_reg_rounded, 'Permintaan', const Color(0xFF0EA5E9), () => go(JoinRequestsScreen(fundId: fund.id)),
             badge: s.pendingJoins(fund.id).length),
       _Action(Icons.auto_awesome_rounded, 'Rapor', const Color(0xFFF97316), () => go(RaporScreen(fundId: fund.id))),
-      if (manage && fund.mode != FundMode.bebas)
-        _Action(Icons.grid_view_rounded, 'Kepatuhan', const Color(0xFF0284C7), () => go(ComplianceScreen(fundId: fund.id))),
     ];
     final groups = <(String, IconData, Color, List<_Action>)>[
       if (iuran.isNotEmpty) ('Iuran', Icons.savings_rounded, const Color(0xFF7C3AED), iuran),

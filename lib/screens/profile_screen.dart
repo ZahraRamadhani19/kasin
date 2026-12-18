@@ -28,24 +28,34 @@ class ProfilePage extends StatelessWidget {
     final desktop = Screen.width(context) >= 1000;
 
     final heroCard = HeroCard(
-          color: p.hero,
+          color: const Color(0xFFD61F69),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
-              CircleAvatar(
-                radius: 30,
-                backgroundColor: p.primary,
-                child: Text(initials(u.name), style: TextStyle(color: p.onPrimary, fontWeight: FontWeight.w800, fontSize: 20)),
+              Pulse(
+                scale: 1.05,
+                child: Container(
+                  padding: const EdgeInsets.all(3),
+                  decoration: const BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: LinearGradient(colors: [Color(0xFFFFD54F), Color(0xFFFF8A65), Color(0xFF7C3AED)]),
+                  ),
+                  child: CircleAvatar(
+                    radius: 30,
+                    backgroundColor: Colors.white,
+                    child: Text(initials(u.name), style: const TextStyle(color: Color(0xFFD61F69), fontWeight: FontWeight.w900, fontSize: 20)),
+                  ),
+                ),
               ),
               const SizedBox(width: 14),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(u.name, style: TextStyle(color: p.heroInk, fontSize: 19, fontWeight: FontWeight.w800)),
-                  Text(u.email, style: TextStyle(color: p.heroMuted, fontSize: 13)),
+                  Text(u.name, style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w900)),
+                  Text(u.email, style: const TextStyle(color: Colors.white70, fontSize: 13)),
                 ]),
               ),
               IconButton(
                 tooltip: 'Ubah profil',
-                icon: Icon(Icons.edit_rounded, color: p.heroInk),
+                icon: const Icon(Icons.edit_rounded, color: Colors.white),
                 onPressed: () => _editProfile(context, u),
               ),
             ]),
@@ -53,16 +63,16 @@ class ProfilePage extends StatelessWidget {
             Row(children: [
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                decoration: BoxDecoration(color: p.primary, borderRadius: BorderRadius.circular(20)),
+                decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(20)),
                 child: Text('Lv ${stats.levelNumber} · ${stats.level}',
-                    style: TextStyle(color: p.onPrimary, fontWeight: FontWeight.w800, fontSize: 12)),
+                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 12)),
               ),
               const Spacer(),
               Text(stats.nextLevel == null ? 'Level tertinggi!' : '${stats.toNextLevel} lagi ke ${stats.nextLevel}',
-                  style: TextStyle(color: p.heroMuted, fontSize: 12)),
+                  style: const TextStyle(color: Colors.white70, fontSize: 12)),
             ]),
             const SizedBox(height: 8),
-            ProgressBar(value: stats.levelProgress, color: p.primary, background: p.heroTile),
+            ProgressBar(value: stats.levelProgress, color: const Color(0xFFFFD54F), background: Colors.white24),
             const SizedBox(height: 16),
             Row(children: [
               Expanded(child: _HeroStat(value: '${stats.streak}', label: 'Streak', icon: Icons.local_fire_department_rounded)),
@@ -219,14 +229,13 @@ class _HeroStat extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final p = context.pal;
     return Column(children: [
       Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-        Icon(icon, color: const Color(0xFFFFB37A), size: 18),
+        Icon(icon, color: const Color(0xFFFFD54F), size: 18),
         const SizedBox(width: 4),
-        Text(value, style: TextStyle(color: p.heroInk, fontSize: 20, fontWeight: FontWeight.w800)),
+        Text(value, style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w900)),
       ]),
-      Text(label, style: TextStyle(color: p.heroMuted, fontSize: 11.5)),
+      Text(label, style: const TextStyle(color: Colors.white70, fontSize: 11.5)),
     ]);
   }
 }

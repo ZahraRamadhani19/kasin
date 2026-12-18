@@ -6,6 +6,9 @@ import '../state/app_state.dart';
 import '../theme.dart';
 import '../utils/format.dart';
 import '../widgets/common.dart';
+import '../widgets/decor.dart';
+import '../widgets/money_art.dart';
+import '../widgets/motion.dart';
 
 class VerifyScreen extends StatefulWidget {
   final String fundId;
@@ -79,10 +82,53 @@ class _VerifyScreenState extends State<VerifyScreen> {
                 ]),
               ),
             ),
-      body: ListView(
+      body: Backdrop(
+        child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
         children: [
-          Text('${fund.name} · ${list.length} menunggu', style: TextStyle(color: context.pal.muted)),
+          FadeSlideIn(
+            child: Container(
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(26),
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: list.isEmpty ? [kGood, const Color(0xFF0F766E)] : [kWarn, Color(fund.color)],
+                ),
+                boxShadow: [BoxShadow(color: fade(list.isEmpty ? kGood : kWarn, .35), blurRadius: 24, offset: const Offset(0, 10))],
+              ),
+              child: Stack(clipBehavior: Clip.none, children: [
+                Positioned(right: -4, top: -8, child: Opacity(opacity: .3, child: Bob(child: Icon(list.isEmpty ? Icons.verified_rounded : Icons.fact_check_rounded, size: 70, color: Colors.white)))),
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(fund.name, style: const TextStyle(color: Colors.white70, fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 4),
+                  Text(list.isEmpty ? 'Semua sudah dicek 🎉' : '${list.length} pembayaran menunggu',
+                      style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w800)),
+                  AnimatedMoney(list.fold(0, (a, p) => a + p.amount),
+                      style: const TextStyle(color: Colors.white, fontSize: 32, fontWeight: FontWeight.w900)),
+                  const SizedBox(height: 10),
+                  Wrap(spacing: 8, runSpacing: 8, children: [
+                    for (final (icon, label) in [
+                      (Icons.payments_rounded, 'Tunai ${list.where((p) => p.method == PayMethod.tunai).length}'),
+                      (Icons.account_balance_rounded, 'Transfer/QRIS ${list.where((p) => p.method != PayMethod.tunai).length}'),
+                      (Icons.history_rounded, 'Sudah diproses ${recent.length}'),
+                    ])
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                        decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(20)),
+                        child: Row(mainAxisSize: MainAxisSize.min, children: [
+                          Icon(icon, size: 14, color: Colors.white),
+                          const SizedBox(width: 5),
+                          Text(label, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 12)),
+                        ]),
+                      ),
+                  ]),
+                ]),
+              ]),
+            ),
+          ),
+          const SizedBox(height: 12),
           if (list.length > 1)
             Padding(
               padding: const EdgeInsets.only(top: 4),
@@ -91,14 +137,17 @@ class _VerifyScreenState extends State<VerifyScreen> {
             ),
           const SizedBox(height: 8),
           if (list.isEmpty) const EmptyState(icon: Icons.task_alt, text: 'Tidak ada pembayaran yang menunggu verifikasi.'),
-          for (final p in list)
+          for (final (i, p) in list.indexed)
             Padding(
               padding: const EdgeInsets.only(bottom: 12),
-              child: _PaymentCard(
-                key: ValueKey(p.id),
-                payment: p,
-                picked: _picked.contains(p.id),
-                onPick: list.length > 1 ? (v) => setState(() => v ? _picked.add(p.id) : _picked.remove(p.id)) : null,
+              child: FadeSlideIn(
+                index: i + 1,
+                child: _PaymentCard(
+                  key: ValueKey(p.id),
+                  payment: p,
+                  picked: _picked.contains(p.id),
+                  onPick: list.length > 1 ? (v) => setState(() => v ? _picked.add(p.id) : _picked.remove(p.id)) : null,
+                ),
               ),
             ),
           if (recent.isNotEmpty) ...[
@@ -144,6 +193,7 @@ class _VerifyScreenState extends State<VerifyScreen> {
             ),
           ],
         ],
+        ),
       ),
     );
   }
