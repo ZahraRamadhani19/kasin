@@ -303,6 +303,10 @@ class BillingPlan {
   DateTime start;
   DateTime? end;
   bool active;
+  /// Rekap & tagihan dihitung sejak tanggal ini (boleh sebelum [start], misal 1 Oktober).
+  DateTime? countFrom;
+  /// Tagihan sampai tanggal ini dianggap sudah lunas lewat saldo awal (tanpa menambah saldo).
+  DateTime? coveredUntil;
 
   BillingPlan({
     required this.id,
@@ -313,6 +317,8 @@ class BillingPlan {
     required this.start,
     this.end,
     this.active = true,
+    this.countFrom,
+    this.coveredUntil,
   });
 
   Map<String, dynamic> toJson() => {
@@ -324,6 +330,8 @@ class BillingPlan {
         'start': _iso(start),
         'end': _iso(end),
         'active': active,
+        if (countFrom != null) 'countFrom': _iso(countFrom),
+        if (coveredUntil != null) 'coveredUntil': _iso(coveredUntil),
       };
 
   factory BillingPlan.fromJson(Map<String, dynamic> j) => BillingPlan(
@@ -335,8 +343,13 @@ class BillingPlan {
         start: _date(j['start'])!,
         end: _date(j['end']),
         active: j['active'] ?? true,
+        countFrom: _date(j['countFrom']),
+        coveredUntil: _date(j['coveredUntil']),
       );
 }
+
+/// Penanda tagihan yang lunas lewat saldo awal (uang sudah terhitung di saldo awal kas).
+const kSaldoAwal = 'saldo_awal';
 
 class Bill {
   final String id;

@@ -288,7 +288,7 @@ class _Header extends StatelessWidget {
         _Action(Icons.fact_check_rounded, 'Verifikasi', kWarn, () => go(VerifyScreen(fundId: fund.id)), badge: s.pendingPayments(fund.id).length),
       if (!personal && (approve || manage))
         _Action(Icons.how_to_vote_rounded, 'Persetujuan', kInfo, () => go(ApprovalsScreen(fundId: fund.id)), badge: s.decisionCount(fund.id)),
-      if (fund.mode != FundMode.bebas && plan != null && (manage || approve || fund.transparent))
+      if (fund.mode != FundMode.bebas && plan != null)
         _Action(Icons.table_chart_rounded, 'Rekap iuran', const Color(0xFF7C3AED), () => go(RecapScreen(fundId: fund.id))),
       if (manage && fund.mode != FundMode.bebas && !personal)
         _Action(Icons.grid_view_rounded, 'Kepatuhan', const Color(0xFF0284C7), () => go(ComplianceScreen(fundId: fund.id))),

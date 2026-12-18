@@ -19,6 +19,7 @@ import 'create_fund_screen.dart';
 import 'fund_detail_screen.dart';
 import 'pay_screen.dart';
 import 'profile_screen.dart';
+import 'recap_screen.dart';
 import 'report_screen.dart';
 import 'verify_screen.dart';
 
@@ -1154,6 +1155,36 @@ class MyBillsPage extends StatelessWidget {
               ),
               const SizedBox(height: 16),
               FadeSlideIn(index: 1, child: summary),
+              if (s.myFunds.any((f) => s.recurringPlan(f.id) != null)) ...[
+                const SizedBox(height: 12),
+                FadeSlideIn(
+                  index: 2,
+                  child: Wrap(spacing: 10, runSpacing: 10, children: [
+                    for (final f in s.myFunds.where((f) => s.recurringPlan(f.id) != null))
+                      PressScale(
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(18),
+                          onTap: () => Navigator.push(context, pageRoute((_) => RecapScreen(fundId: f.id))),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(18),
+                              gradient: LinearGradient(colors: [Color(f.color), const Color(0xFF7C3AED)]),
+                              boxShadow: [BoxShadow(color: fade(Color(f.color), .3), blurRadius: 14, offset: const Offset(0, 6))],
+                            ),
+                            child: Row(mainAxisSize: MainAxisSize.min, children: [
+                              const Icon(Icons.table_chart_rounded, color: Colors.white, size: 20),
+                              const SizedBox(width: 8),
+                              Text('Rekap iuran · ${f.name}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900)),
+                              const SizedBox(width: 6),
+                              const Icon(Icons.arrow_forward_rounded, color: Colors.white, size: 18),
+                            ]),
+                          ),
+                        ),
+                      ),
+                  ]),
+                ),
+              ],
               if (byFund.isEmpty && s.myFunds.any((f) => s.recurringPlan(f.id) != null)) ...[
                 const SizedBox(height: 16),
                 FadeSlideIn(

@@ -797,8 +797,30 @@ class AppState extends ChangeNotifier {
   DateTime _weekSlot(DateTime start, int i) {
     final first = min((start.day - 1) ~/ 7, 3);
     final total = first + i;
-    return DateTime(start.year, start.month + total ~/ 4, (total % 4) * 7 + 1);
+    final monthShift = (total / 4).floor(); // aman untuk indeks negatif (minggu sebelum tanggal mulai)
+    return DateTime(start.year, start.month + monthShift, (total - monthShift * 4) * 7 + 1);
   }
+
+  int _slotNo(DateTime d) => (d.year * 12 + d.month - 1) * 4 + min((d.day - 1) ~/ 7, 3);
+
+  /// Indeks tagihan pertama. Negatif kalau iuran dihitung sejak sebelum tanggal mulai.
+  int _firstIndex(BillingPlan p) {
+    final cf = p.countFrom;
+    if (cf == null || p.freq == Freq.once || !dateOnly(cf).isBefore(dateOnly(p.start))) return 0;
+    return switch (p.freq) {
+      Freq.weekly => _slotNo(cf) - _slotNo(p.start),
+      Freq.biweekly => -((dateOnly(p.start).difference(dateOnly(cf)).inDays + 13) ~/ 14),
+      Freq.monthly => -((p.start.year - cf.year) * 12 + p.start.month - cf.month),
+      Freq.once => 0,
+    };
+  }
+
+  /// Hari terakhir periode tagihan ke-i.
+  DateTime _periodEnd(BillingPlan p, int i) =>
+      p.freq == Freq.once ? dateOnly(p.start) : _dueFor(p, i + 1).subtract(const Duration(days: 1));
+
+  bool _coveredBySaldoAwal(BillingPlan p, int i) =>
+      p.coveredUntil != null && !_periodEnd(p, i).isAfter(dateOnly(p.coveredUntil!));
 
   String _weekLabel(DateTime d) {
     final w = min((d.day - 1) ~/ 7 + 1, 4);
@@ -835,13 +857,17 @@ class AppState extends ChangeNotifier {
       final fund = fundById(p.fundId);
       if (fund == null || fund.archived) continue;
       final members = memberships.where((m) => m.fundId == p.fundId && m.active && !m.pending).toList();
+      final first = _firstIndex(p);
       final count = p.freq == Freq.once ? 1 : 520;
-      for (var i = 0; i < count; i++) {
+      for (var i = first; i < first + count; i++) {
         final due = _dueFor(p, i);
         if (p.freq != Freq.once && due.isAfter(horizon)) break;
         if (p.end != null && due.isAfter(p.end!)) break;
+        final covered = _coveredBySaldoAwal(p, i);
         for (final m in members) {
-          if (p.freq != Freq.once && due.isBefore(dateOnly(m.joinedAt))) continue;
+          // anggota baru tetap kena tagihan minggu saat dia bergabung (bukan mulai minggu depannya);
+          // minggu-minggu sebelum tanggal mulai (rekap dari awal kas) berlaku untuk semua anggota
+          if (p.freq != Freq.once && i >= 0 && !_periodEnd(p, i).isAfter(dateOnly(m.joinedAt).subtract(const Duration(days: 1)))) continue;
           final key = '${p.id}|${m.id}|$i';
           if (existing.contains(key)) continue;
           existing.add(key);
@@ -854,6 +880,8 @@ class AppState extends ChangeNotifier {
             period: _periodLabel(p, i, due),
             amount: p.amount,
             due: due,
+            status: covered ? BillStatus.paid : BillStatus.unpaid,
+            paymentId: covered ? kSaldoAwal : null,
           ));
         }
       }
@@ -1487,6 +1515,95 @@ class AppState extends ChangeNotifier {
     return OpResult.done('$n pembayaran diterima · ${rp(total)}');
   }
 
+  /// Atur rekap dari awal kas: hitung iuran sejak [countFrom], dan anggap
+  /// tagihan sampai [coveredUntil] sudah lunas lewat saldo awal (tanpa menambah saldo).
+  OpResult setPlanHistory(String planId, DateTime? countFrom, DateTime? coveredUntil) {
+    final p = planById(planId);
+    if (p == null) return const OpResult.fail('Pos tagihan tidak ditemukan.');
+    if (!canManage(p.fundId)) return const OpResult.fail('Hanya pemilik atau bendahara yang bisa mengatur ini.');
+    p.countFrom = countFrom == null ? null : dateOnly(countFrom);
+    p.coveredUntil = coveredUntil == null ? null : dateOnly(coveredUntil);
+    final first = _firstIndex(p);
+    var removed = 0;
+    bills.removeWhere((b) {
+      final drop = b.planId == planId && b.periodIndex < first && b.periodIndex < 0 &&
+          (b.paymentId == null || b.paymentId == kSaldoAwal) && b.status != BillStatus.pending;
+      if (drop) removed++;
+      return drop;
+    });
+    for (final b in bills.where((b) => b.planId == planId)) {
+      final covered = _coveredBySaldoAwal(p, b.periodIndex);
+      if (covered && b.status == BillStatus.unpaid && b.paymentId == null) {
+        b.status = BillStatus.paid;
+        b.paymentId = kSaldoAwal;
+      } else if (!covered && b.paymentId == kSaldoAwal) {
+        b.status = BillStatus.unpaid;
+        b.paymentId = null;
+        b.paidAt = null;
+      }
+    }
+    _log(p.fundId, currentUserId!, 'Mengatur rekap iuran',
+        '${p.name}: mulai ${countFrom == null ? fmtDate(p.start) : fmtDate(countFrom)}${coveredUntil == null ? '' : ' · lunas saldo awal s/d ${fmtDate(coveredUntil)}'}');
+    _commit();
+    return OpResult.done('Rekap diperbarui${removed > 0 ? ' ($removed tagihan lama dirapikan)' : ''}.');
+  }
+
+  /// Bendahara/pemilik mencentang satu tagihan sebagai lunas tunai (anggota tidak perlu input apa pun).
+  OpResult markBillCash(String billId) {
+    final b = billById(billId);
+    if (b == null) return const OpResult.fail('Tagihan tidak ditemukan.');
+    if (!canManage(b.fundId)) return const OpResult.fail('Hanya pemilik atau bendahara yang bisa mencentang.');
+    if (b.status == BillStatus.paid) return const OpResult.fail('Tagihan ini sudah lunas.');
+    if (b.status == BillStatus.pending && b.paymentId != null) {
+      // anggota sudah kirim bukti → cukup setujui pembayarannya
+      return verifyPayment(b.paymentId!, true);
+    }
+    final m = membershipById(b.membershipId)!;
+    final fund = fundById(b.fundId)!;
+    final p = Payment(
+      id: newId(),
+      fundId: b.fundId,
+      membershipId: b.membershipId,
+      amount: b.amount,
+      method: PayMethod.tunai,
+      billIds: [b.id],
+      note: 'Dicentang bendahara',
+      createdAt: DateTime.now(),
+    );
+    payments.add(p);
+    _approvePayment(p, currentUserId!);
+    _log(b.fundId, currentUserId!, 'Mencentang iuran lunas', '${m.displayName} · ${b.period} · ${rp(b.amount)}');
+    if (m.userId != null && m.userId != currentUserId) {
+      _notify([m.userId!], b.fundId, 'Pembayaran tercatat',
+          'Iuran ${b.period} (${rp(b.amount)}) di ${fund.name} sudah dicatat lunas oleh ${currentUser?.name ?? 'bendahara'}. Terima kasih! 🎉');
+    }
+    _commit();
+    return OpResult.done('${m.displayName} · ${b.period} lunas ✅');
+  }
+
+  /// Centang/lepas tanda "lunas lewat saldo awal" untuk satu tagihan (tidak mengubah saldo).
+  OpResult toggleBillSaldoAwal(String billId) {
+    final b = billById(billId);
+    if (b == null) return const OpResult.fail('Tagihan tidak ditemukan.');
+    if (!canManage(b.fundId)) return const OpResult.fail('Hanya pemilik atau bendahara yang bisa mengubah.');
+    if (b.paymentId == kSaldoAwal) {
+      b.status = BillStatus.unpaid;
+      b.paymentId = null;
+      b.paidAt = null;
+    } else if (b.status == BillStatus.unpaid && b.paymentId == null) {
+      b.status = BillStatus.paid;
+      b.paymentId = kSaldoAwal;
+    } else {
+      return const OpResult.fail('Tagihan ini sudah punya pembayaran. Batalkan lewat Verifikasi kalau perlu.');
+    }
+    _log(b.fundId, currentUserId!, 'Mengubah tanda saldo awal', '${memberName(b.membershipId)} · ${b.period}');
+    _commit();
+    return OpResult.done(b.paymentId == kSaldoAwal ? 'Ditandai lunas (saldo awal).' : 'Tanda saldo awal dilepas.');
+  }
+
+  /// Tanggal awal rekap (untuk tampilan).
+  DateTime recapStart(BillingPlan p) => _dueFor(p, _firstIndex(p));
+
   /// Absen bayar: bendahara mencentang banyak anggota sekaligus.
   /// [periods] berisi membershipId → jumlah tagihan tertua yang dilunasi.
   OpResult recordCashBatch(String fundId, Map<String, int> periods) {
@@ -1515,7 +1632,8 @@ class AppState extends ChangeNotifier {
       final m = membershipById(e.key)!;
       _log(fundId, currentUserId!, 'Mencatat pembayaran tunai (absen bayar)', '${m.displayName} · ${rp(amount)} · ${pick.map((b) => b.period).join(', ')}');
       if (m.userId != null && m.userId != currentUserId) {
-        _notify([m.userId!], fundId, 'Pembayaran tercatat', 'Pembayaran tunai ${rp(amount)} sudah dicatat lunas oleh bendahara.');
+        _notify([m.userId!], fundId, 'Pembayaran tercatat',
+            'Iuran ${pick.map((b) => b.period).join(', ')} (${rp(amount)}) sudah dicatat lunas oleh ${currentUser?.name ?? 'bendahara'}. Terima kasih! 🎉');
       }
       n++;
       total += amount;
