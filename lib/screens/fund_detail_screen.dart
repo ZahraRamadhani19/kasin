@@ -775,7 +775,9 @@ class MemberSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
     final p = context.pal;
-    final m = s.membershipById(membershipId)!;
+    final m0 = s.membershipById(membershipId);
+    if (m0 == null) return const SizedBox(height: 80); // baru saja dihapus
+    final m = m0;
     final manage = s.canManage(m.fundId);
     final owner = s.isOwner(m.fundId);
     final isMe = s.myMembership(m.fundId)?.id == m.id;

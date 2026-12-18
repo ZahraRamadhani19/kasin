@@ -11,6 +11,7 @@ import '../widgets/common.dart';
 import '../widgets/decor.dart';
 import '../widgets/money_art.dart';
 import '../widgets/motion.dart';
+import 'fund_detail_screen.dart';
 
 /// Rekap iuran ala spreadsheet: baris = anggota, kolom = Minggu I–IV per bulan,
 /// isi = tanggal bayar. Pemilik/bendahara bisa langsung mencentang siapa yang sudah bayar.
@@ -194,7 +195,19 @@ class _RecapScreenState extends State<RecapScreen> {
                     // ---- kolom tetap: NO + NAMA
                     Column(children: [
                       _fixedHead(context, fundColor),
-                      for (final (i, m) in members.indexed) _nameCell(context, s, i, m, data, periods, fundColor),
+                      for (final (i, m) in members.indexed)
+                        manage
+                            ? InkWell(
+                                onTap: () => showModalBottomSheet(
+                                  context: context,
+                                  showDragHandle: true,
+                                  isScrollControlled: true,
+                                  backgroundColor: context.pal.surface,
+                                  builder: (_) => MemberSheet(membershipId: m.id),
+                                ),
+                                child: _nameCell(context, s, i, m, data, periods, fundColor),
+                              )
+                            : _nameCell(context, s, i, m, data, periods, fundColor),
                       _corner(context, 'TERKUMPUL', fundColor),
                     ]),
                     // ---- minggu-minggu (geser) + total per anggota
@@ -254,7 +267,7 @@ class _RecapScreenState extends State<RecapScreen> {
             const SizedBox(height: 12),
             Text(
               manage
-                  ? '👆 Ketuk kotak untuk mencentang lunas, menandai saldo awal, atau melihat detail. Ketuk judul minggu untuk mencentang satu minggu sekaligus. Anggota otomatis dapat notifikasi.'
+                  ? '👆 Ketuk kotak untuk mencentang lunas atau melihat detail. Ketuk judul minggu untuk mencentang satu minggu sekaligus. Ketuk nama untuk atur / hapus anggota. Anggota otomatis dapat notifikasi.'
                   : seeAll
                       ? 'Ketuk kotak untuk melihat detail pembayaran. Geser tabel ke kanan/kiri untuk minggu lainnya.'
                       : 'Ini rekap iuranmu sejak awal. Ketuk kotak untuk melihat detailnya.',

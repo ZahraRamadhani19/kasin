@@ -195,6 +195,16 @@ class Cloud {
     return [for (final d in snap.docs) Map<String, dynamic>.from(d.data()['data'] as Map)];
   }
 
+  Future<void> deleteNotifs(List<String> ids) async {
+    for (var i = 0; i < ids.length; i += 400) {
+      final batch = _fs.batch();
+      for (final id in ids.skip(i).take(400)) {
+        batch.delete(_fs.collection('notifs').doc(id));
+      }
+      await batch.commit();
+    }
+  }
+
   Future<void> upsertNotifs(List<Map<String, dynamic>> notifs) async {
     for (final n in notifs) {
       try {

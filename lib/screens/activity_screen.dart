@@ -61,8 +61,15 @@ class ActivityPage extends StatelessWidget {
   }
 }
 
-class _NotifList extends StatelessWidget {
+class _NotifList extends StatefulWidget {
   const _NotifList();
+
+  @override
+  State<_NotifList> createState() => _NotifListState();
+}
+
+class _NotifListState extends State<_NotifList> {
+  String? _fund; // null = semua kas
 
   (IconData, Color) _style(String title) {
     final t = title.toLowerCase();
@@ -78,21 +85,110 @@ class _NotifList extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
     final p = context.pal;
-    final list = s.myNotifs;
+    final all = s.myNotifs;
     final pad = Screen.isDesktop(context) ? 36.0 : 20.0;
-    if (list.isEmpty) return const EmptyState(icon: Icons.notifications_none_rounded, text: 'Belum ada notifikasi.');
+    if (all.isEmpty) return const EmptyState(icon: Icons.notifications_none_rounded, text: 'Belum ada notifikasi.');
+    final fundIds = <String>{for (final n in all) if (n.fundId != null && s.fundById(n.fundId!) != null) n.fundId!}.toList();
+    if (_fund != null && !fundIds.contains(_fund)) _fund = null;
+    final list = _fund == null ? all : all.where((n) => n.fundId == _fund).toList();
+    Widget chip(String? id, String label, Color c, int unread) {
+      final sel = _fund == id;
+      return Padding(
+        padding: const EdgeInsets.only(right: 8),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(20),
+          onTap: () => setState(() => _fund = id),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 220),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: sel ? c : p.surface,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: sel ? c : fade(c, .4)),
+            ),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Text(label, style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5, color: sel ? Colors.white : p.ink)),
+              if (unread > 0) ...[
+                const SizedBox(width: 6),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                  decoration: BoxDecoration(color: sel ? Colors.white : kBad, borderRadius: BorderRadius.circular(10)),
+                  child: Text('$unread', style: TextStyle(color: sel ? c : Colors.white, fontSize: 11, fontWeight: FontWeight.w900)),
+                ),
+              ],
+            ]),
+          ),
+        ),
+      );
+    }
+
+    final header = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      if (fundIds.length >= 2)
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(children: [
+            chip(null, 'Semua kas', p.primary, all.where((n) => !n.read).length),
+            for (final id in fundIds)
+              chip(id, s.fundById(id)!.name, Color(s.fundById(id)!.color), all.where((n) => n.fundId == id && !n.read).length),
+          ]),
+        ),
+      Row(children: [
+        Expanded(
+          child: Text('Geser ke kiri atau ketuk × untuk menghapus satu notifikasi.',
+              style: TextStyle(color: p.muted, fontSize: 12)),
+        ),
+        TextButton.icon(
+          style: TextButton.styleFrom(foregroundColor: kBad),
+          icon: const Icon(Icons.delete_sweep_rounded, size: 20),
+          label: Text(_fund == null ? 'Hapus semua' : 'Hapus semua di kas ini'),
+          onPressed: () async {
+            final ok = await confirm(context,
+                title: 'Hapus ${list.length} notifikasi?',
+                message: 'Notifikasi hilang dari semua perangkatmu. Riwayat kas (log audit) tidak ikut terhapus.',
+                ok: 'Hapus',
+                danger: true);
+            if (ok && context.mounted) {
+              s.deleteNotifs(list.map((n) => n.id).toList());
+              toast(context, 'Notifikasi dihapus.');
+            }
+          },
+        ),
+      ]),
+    ]);
     return ListView.separated(
       padding: EdgeInsets.fromLTRB(pad, 8, pad, 24),
-      itemCount: list.length,
+      itemCount: list.length + 1,
       separatorBuilder: (_, __) => const SizedBox(height: 10),
-      itemBuilder: (_, i) {
+      itemBuilder: (_, idx) {
+        if (idx == 0) return header;
+        final i = idx - 1;
         final n = list[i];
         final (icon, color) = _style(n.title);
         final fund = n.fundId == null ? null : s.fundById(n.fundId!);
         final go = _target(n.title);
         return FadeSlideIn(
           index: i,
-          child: Panel(
+          child: Dismissible(
+            key: ValueKey('notif-${n.id}'),
+            direction: DismissDirection.endToStart,
+            background: Container(
+              alignment: Alignment.centerRight,
+              padding: const EdgeInsets.only(right: 22),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(18),
+                gradient: LinearGradient(colors: [fade(kBad, .2), kBad]),
+              ),
+              child: const Row(mainAxisSize: MainAxisSize.min, children: [
+                Text('Hapus', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900)),
+                SizedBox(width: 6),
+                Icon(Icons.delete_rounded, color: Colors.white),
+              ]),
+            ),
+            onDismissed: (_) {
+              s.deleteNotifs([n.id]);
+              toast(context, 'Notifikasi dihapus.');
+            },
+            child: Panel(
             onTap: () => openNotif(context, n),
             color: n.read ? null : p.tint(p.primary),
             child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -122,7 +218,14 @@ class _NotifList extends StatelessWidget {
                   margin: const EdgeInsets.only(top: 6, left: 6),
                   decoration: BoxDecoration(color: p.primary, shape: BoxShape.circle),
                 ),
+              IconButton(
+                tooltip: 'Hapus notifikasi',
+                visualDensity: VisualDensity.compact,
+                icon: Icon(Icons.close_rounded, size: 18, color: p.muted),
+                onPressed: () => s.deleteNotifs([n.id]),
+              ),
             ]),
+          ),
           ),
         );
       },

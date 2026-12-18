@@ -941,6 +941,20 @@ class AppState extends ChangeNotifier {
 
   int get unreadCount => notifs.where((n) => n.userId == currentUserId && !n.read).length;
 
+  /// Hapus notifikasi milik sendiri (di HP ini dan di server).
+  void deleteNotifs(Iterable<String> ids) {
+    final mine = notifs.where((n) => n.userId == currentUserId && ids.contains(n.id)).map((n) => n.id).toList();
+    if (mine.isEmpty) return;
+    notifs.removeWhere((n) => mine.contains(n.id));
+    for (final id in mine) {
+      _notifBase.remove(id);
+    }
+    if (cloud) {
+      Cloud.instance.deleteNotifs(mine).catchError((_) {});
+    }
+    _commit();
+  }
+
   void markRead(String notifId) {
     final n = notifs.where((x) => x.id == notifId && x.userId == currentUserId).firstOrNull;
     if (n == null || n.read) return;
@@ -1375,7 +1389,8 @@ class AppState extends ChangeNotifier {
 
   /// Bisa dihapus permanen kalau belum pernah ada uang masuk darinya.
   bool canDeleteMember(String membershipId) =>
-      !payments.any((p) => p.membershipId == membershipId && p.status != PayStatus.rejected);
+      !payments.any((p) => p.membershipId == membershipId && p.status != PayStatus.rejected) &&
+      !requests.any((r) => r.requesterId == membershipId);
 
   /// Hapus anggota PERMANEN (misal salah tambah / akun percobaan): anggota dan semua tagihannya hilang.
   OpResult deleteMember(String membershipId) {
