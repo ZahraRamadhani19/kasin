@@ -82,14 +82,14 @@ class _RecapScreenState extends State<RecapScreen> {
     final data = s.compliance(widget.fundId, plan.id);
     final members = seeAll ? data.members : data.members.where((m) => m.id == me.id).toList();
     final today = dateOnly(DateTime.now());
-    // sampai minggu ini, plus minggu depan yang sudah dibayar di muka
-    final periods = data.periods.where((pr) {
-      if (!dateOnly(pr.due).isAfter(today)) return true;
-      return members.any((m) {
-        final b = data.cells['${m.id}|${pr.index}'];
-        return b != null && (b.status == BillStatus.paid || b.status == BillStatus.pending);
-      });
-    }).toList();
+    // kolom: dari awal rekap sampai akhir bulan depan (bertambah sendiri seiring waktu),
+    // plus periode lain yang sudah punya tagihan (misal bayar di muka lebih jauh)
+    final until = DateTime(today.year, today.month + 2, 0);
+    final byIndex = <int, Period>{for (final pr in s.recapPeriods(plan, until)) pr.index: pr};
+    for (final pr in data.periods) {
+      byIndex.putIfAbsent(pr.index, () => pr);
+    }
+    final periods = byIndex.values.toList()..sort((a, b) => a.index.compareTo(b.index));
 
     int paidOf(Bill? b) => b != null && b.status == BillStatus.paid ? b.amount : 0;
     final memberTotal = {for (final m in members) m.id: periods.fold(0, (a, pr) => a + paidOf(data.cells['${m.id}|${pr.index}']))};
@@ -148,7 +148,7 @@ class _RecapScreenState extends State<RecapScreen> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
           children: [
-            FadeSlideIn(child: _hero(context, fund, fundColor, grand, rate, members.length, periods.length, lateCells, seeAll)),
+            FadeSlideIn(child: _hero(context, s, fund, fundColor, grand, rate, members.length, periods.where((pr) => !dateOnly(pr.due).isAfter(today)).length, lateCells, seeAll)),
             if (plans.length > 1) ...[
               const SizedBox(height: 12),
               Wrap(spacing: 8, runSpacing: 8, children: [
@@ -259,8 +259,10 @@ class _RecapScreenState extends State<RecapScreen> {
 
   // ============================================================ bagian atas
 
-  Widget _hero(BuildContext context, Fund fund, Color c, int grand, double rate, int people, int weeks, int late, bool seeAll) {
+  Widget _hero(BuildContext context, AppState s, Fund fund, Color c, int grand, double rate, int people, int weeks, int late, bool seeAll) {
     final pct = (rate * 100).round();
+    final opening = s.txns.where((t) => t.fundId == fund.id && t.source == 'saldo_awal' && !t.corrected).fold(0, (a, t) => a + t.amount);
+    final balance = s.balance(fund.id);
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
@@ -276,10 +278,12 @@ class _RecapScreenState extends State<RecapScreen> {
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(fund.name, style: const TextStyle(color: Colors.white70, fontWeight: FontWeight.w700)),
               const SizedBox(height: 4),
-              Text(seeAll ? 'Terkumpul dari iuran' : 'Total iuranmu', style: const TextStyle(color: Colors.white, fontSize: 13)),
-              AnimatedMoney(grand, style: const TextStyle(color: Colors.white, fontSize: 30, fontWeight: FontWeight.w900)),
+              Text(seeAll ? 'Saldo kas sekarang' : 'Total iuranmu', style: const TextStyle(color: Colors.white, fontSize: 13)),
+              AnimatedMoney(seeAll ? balance : grand, style: const TextStyle(color: Colors.white, fontSize: 30, fontWeight: FontWeight.w900)),
               const SizedBox(height: 10),
               Wrap(spacing: 8, runSpacing: 8, children: [
+                if (seeAll && opening > 0) _heroChip(Icons.savings_rounded, 'Saldo awal ${rp(opening)}'),
+                if (seeAll) _heroChip(Icons.payments_rounded, 'Iuran tercatat ${rp(s.txns.where((t) => t.fundId == fund.id && t.source == 'payment' && !t.corrected).fold(0, (a, t) => a + t.amount))}'),
                 _heroChip(Icons.groups_rounded, '$people orang'),
                 _heroChip(Icons.date_range_rounded, '$weeks minggu'),
                 if (late > 0) _heroChip(Icons.warning_amber_rounded, '$late telat', hot: true) else _heroChip(Icons.verified_rounded, 'Aman semua'),
@@ -444,7 +448,10 @@ class _RecapScreenState extends State<RecapScreen> {
         .toList();
     return InkWell(
       onTap: open.isEmpty
-          ? () => toast(context, '${pr.label}: semua sudah lunas / dicek 🎉')
+          ? () => toast(context,
+              dateOnly(pr.due).isAfter(dateOnly(DateTime.now())) && members.every((m) => data.cells['${m.id}|${pr.index}'] == null)
+                  ? '${pr.label} belum dimulai. Tagihannya muncul otomatis saat minggunya tiba.'
+                  : '${pr.label}: semua sudah lunas / dicek 🎉')
           : () async {
               final ok = await confirm(context,
                   title: 'Centang ${open.length} anggota lunas?',
@@ -466,7 +473,7 @@ class _RecapScreenState extends State<RecapScreen> {
   Widget _cell(BuildContext context, AppState s, Bill? b, int row, int col, bool manage, int month) {
     final p = context.pal;
     final zebra = row.isEven ? null : fade(p.soft, .5);
-    if (b == null) return _box(const SizedBox.shrink(), color: zebra);
+    if (b == null) return _box(Text('–', style: TextStyle(color: fade(p.muted, .6), fontSize: 16)), color: zebra);
     final st = s.statusOf(b);
     final saldoAwal = b.paymentId == kSaldoAwal;
     final future = dateOnly(b.due).isAfter(dateOnly(DateTime.now()));

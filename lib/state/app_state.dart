@@ -1523,6 +1523,11 @@ class AppState extends ChangeNotifier {
     if (!canManage(p.fundId)) return const OpResult.fail('Hanya pemilik atau bendahara yang bisa mengatur ini.');
     p.countFrom = countFrom == null ? null : dateOnly(countFrom);
     p.coveredUntil = coveredUntil == null ? null : dateOnly(coveredUntil);
+    // anggota yang sudah ada dianggap ikut sejak awal kas, supaya minggu-minggu lama ikut ditagih/terekap
+    final since = p.countFrom != null && p.countFrom!.isBefore(p.start) ? p.countFrom! : dateOnly(p.start);
+    for (final m in memberships.where((m) => m.fundId == p.fundId && m.active && !m.pending)) {
+      if (m.joinedAt.isAfter(since)) m.joinedAt = since;
+    }
     final first = _firstIndex(p);
     var removed = 0;
     bills.removeWhere((b) {
@@ -1603,6 +1608,20 @@ class AppState extends ChangeNotifier {
 
   /// Tanggal awal rekap (untuk tampilan).
   DateTime recapStart(BillingPlan p) => _dueFor(p, _firstIndex(p));
+
+  /// Semua periode dari awal rekap sampai [until] (termasuk minggu yang belum ada tagihannya),
+  /// supaya tabel rekap ikut bertambah seiring waktu.
+  List<Period> recapPeriods(BillingPlan p, DateTime until) {
+    final out = <Period>[];
+    if (p.freq == Freq.once) return out;
+    for (var i = _firstIndex(p); out.length < 400; i++) {
+      final due = _dueFor(p, i);
+      if (due.isAfter(until)) break;
+      if (p.end != null && due.isAfter(p.end!)) break;
+      out.add(Period(i, _periodLabel(p, i, due), due));
+    }
+    return out;
+  }
 
   /// Absen bayar: bendahara mencentang banyak anggota sekaligus.
   /// [periods] berisi membershipId → jumlah tagihan tertua yang dilunasi.
