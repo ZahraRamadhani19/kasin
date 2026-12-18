@@ -251,6 +251,8 @@ class Membership {
   String phone;
   Role role;
   bool active;
+  /// true = baru minta bergabung lewat kode, menunggu persetujuan pemilik.
+  bool pending;
   DateTime joinedAt;
 
   Membership({
@@ -261,6 +263,7 @@ class Membership {
     this.phone = '',
     required this.role,
     this.active = true,
+    this.pending = false,
     required this.joinedAt,
   });
 
@@ -274,6 +277,7 @@ class Membership {
         'phone': phone,
         'role': role.name,
         'active': active,
+        if (pending) 'pending': true,
         'joinedAt': _iso(joinedAt),
       };
 
@@ -285,6 +289,7 @@ class Membership {
         phone: j['phone'] ?? '',
         role: Role.values.byName(j['role']),
         active: j['active'] ?? true,
+        pending: j['pending'] ?? false,
         joinedAt: _date(j['joinedAt'])!,
       );
 }

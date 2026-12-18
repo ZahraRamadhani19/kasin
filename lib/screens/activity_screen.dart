@@ -9,6 +9,11 @@ import '../utils/responsive.dart';
 import '../widgets/common.dart';
 import '../widgets/decor.dart';
 import '../widgets/motion.dart';
+import 'approvals_screen.dart';
+import 'fund_detail_screen.dart';
+import 'join_requests_screen.dart';
+import 'pay_screen.dart';
+import 'verify_screen.dart';
 
 class ActivityPage extends StatelessWidget {
   const ActivityPage({super.key});
@@ -84,9 +89,11 @@ class _NotifList extends StatelessWidget {
         final n = list[i];
         final (icon, color) = _style(n.title);
         final fund = n.fundId == null ? null : s.fundById(n.fundId!);
+        final go = _target(n.title);
         return FadeSlideIn(
           index: i,
           child: Panel(
+            onTap: () => openNotif(context, n),
             color: n.read ? null : p.tint(p.primary),
             child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
               IconTile(icon, color: color, size: 42),
@@ -103,6 +110,11 @@ class _NotifList extends StatelessWidget {
                   ]),
                 ]),
               ),
+              if (fund != null && go != _Go.none)
+                Padding(
+                  padding: const EdgeInsets.only(top: 10, left: 6),
+                  child: Icon(Icons.chevron_right_rounded, color: p.muted),
+                ),
               if (!n.read)
                 Container(
                   width: 9,
@@ -116,6 +128,56 @@ class _NotifList extends StatelessWidget {
       },
     );
   }
+}
+
+enum _Go { verify, approvals, pay, joins, fund, none }
+
+/// Ke mana notifikasi ini membawa saat diketuk (dibaca dari judulnya,
+/// jadi notifikasi lama pun ikut bisa diketuk).
+_Go _target(String title) {
+  final t = title.toLowerCase();
+  if (t.contains('perlu diverifikasi') || t.contains('tunai belum dikonfirmasi')) return _Go.verify;
+  if (t.contains('permintaan bergabung') && !t.contains('diterima') && !t.contains('ditolak')) return _Go.joins;
+  if (t.contains('perlu persetujuan') || t.contains('reimburse') || t.contains('permintaan dana') ||
+      t.contains('laporan belanja') || t.contains('nota belum')) {
+    return _Go.approvals;
+  }
+  if (t.contains('jatuh tempo') || t.contains('terlambat') || t.contains('pengingat') ||
+      t.contains('pembayaran ditolak') || t.contains('pembayaran dibatalkan')) {
+    return _Go.pay;
+  }
+  if (t.contains('selamat datang')) return _Go.none;
+  return _Go.fund;
+}
+
+/// Buka halaman yang sesuai dengan notifikasi, sekaligus tandai sudah dibaca.
+Future<void> openNotif(BuildContext context, AppNotif n) async {
+  final s = context.read<AppState>();
+  s.markRead(n.id);
+  final fid = n.fundId;
+  if (fid == null) return;
+  final fund = s.fundById(fid);
+  if (fund == null || fund.archived) {
+    toast(context, 'Kas ini sudah tidak tersedia.');
+    return;
+  }
+  if (s.myMembership(fid) == null) {
+    toast(context, 'Kamu belum bisa membuka kas ini. Tunggu persetujuan pemilik.');
+    return;
+  }
+  final Widget? page = switch (_target(n.title)) {
+    _Go.verify => s.canManage(fid) ? VerifyScreen(fundId: fid) : FundDetailScreen(fundId: fid),
+    _Go.approvals => ApprovalsScreen(fundId: fid),
+    _Go.joins => JoinRequestsScreen(fundId: fid),
+    _Go.fund => FundDetailScreen(fundId: fid),
+    _Go.pay => null,
+    _Go.none => null,
+  };
+  if (_target(n.title) == _Go.pay) {
+    await showQuickPay(context, fid);
+    return;
+  }
+  if (page != null) await Navigator.push(context, pageRoute((_) => page));
 }
 
 /// Log audit. Tanpa [fundId]: dikelompokkan per kas dengan filter.

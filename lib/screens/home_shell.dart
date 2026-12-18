@@ -401,10 +401,10 @@ Future<void> joinFundDialog(BuildContext context) async {
   await showCelebration(
     context,
     color: const Color(0xFF6D28D9),
-    icon: Icons.handshake_rounded,
-    title: 'Yeay, kamu gabung! 🎉',
+    icon: Icons.mark_email_read_rounded,
+    title: 'Permintaan terkirim! ✉️',
     subtitle: r.message,
-    button: 'Mantap',
+    button: 'Oke',
   );
 }
 
@@ -720,7 +720,24 @@ class DashboardPage extends StatelessWidget {
             ]),
     );
 
-    final fundsTitle = SectionTitle('Kas kamu', trailing: TextButton(onPressed: () => onOpenTab(1), child: const Text('Lihat semua')));
+    final fundsTitle = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      for (final f in s.myPendingFunds)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: Panel(
+            color: p.tint(kWarn),
+            child: Row(children: [
+              const IconTile(Icons.hourglass_top_rounded, color: kWarn, size: 40),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text('Menunggu persetujuan pemilik ${f.name}. Kasnya terbuka setelah kamu diterima.',
+                    style: const TextStyle(fontWeight: FontWeight.w700)),
+              ),
+            ]),
+          ),
+        ),
+      SectionTitle('Kas kamu', trailing: TextButton(onPressed: () => onOpenTab(1), child: const Text('Lihat semua'))),
+    ]);
     final emptyFunds = EmptyState(
       icon: Icons.account_balance_wallet_rounded,
       text: 'Kamu belum punya kas. Buat kas baru atau gabung dengan kode dari bendahara.',

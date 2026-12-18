@@ -669,8 +669,17 @@ class AppState extends ChangeNotifier {
   String memberName(String membershipId) => membershipById(membershipId)?.displayName ?? 'Anggota';
 
   Membership? myMembership(String fundId) => memberships
-      .where((m) => m.fundId == fundId && m.userId == currentUserId && m.active)
+      .where((m) => m.fundId == fundId && m.userId == currentUserId && m.active && !m.pending)
       .firstOrNull;
+
+  /// Kas yang sedang kuminta untuk bergabung (menunggu persetujuan pemilik).
+  List<Fund> get myPendingFunds => funds
+      .where((f) => !f.archived && memberships.any((m) => m.fundId == f.id && m.userId == currentUserId && m.active && m.pending))
+      .toList();
+
+  /// Permintaan bergabung yang menunggu persetujuan di satu kas.
+  List<Membership> pendingJoins(String fundId) =>
+      memberships.where((m) => m.fundId == fundId && m.active && m.pending).toList()..sort((a, b) => a.joinedAt.compareTo(b.joinedAt));
 
   Role? myRole(String fundId) => myMembership(fundId)?.role;
   bool isOwner(String fundId) => myRole(fundId) == Role.owner;
@@ -697,7 +706,7 @@ class AppState extends ChangeNotifier {
   }
 
   List<Membership> membersOf(String fundId, {bool activeOnly = true}) {
-    final list = memberships.where((m) => m.fundId == fundId && (!activeOnly || m.active)).toList();
+    final list = memberships.where((m) => m.fundId == fundId && !m.pending && (!activeOnly || m.active)).toList();
     list.sort((a, b) {
       final r = a.role.index.compareTo(b.role.index);
       return r != 0 ? r : a.displayName.toLowerCase().compareTo(b.displayName.toLowerCase());
@@ -825,7 +834,7 @@ class AppState extends ChangeNotifier {
       if (!p.active) continue;
       final fund = fundById(p.fundId);
       if (fund == null || fund.archived) continue;
-      final members = memberships.where((m) => m.fundId == p.fundId && m.active).toList();
+      final members = memberships.where((m) => m.fundId == p.fundId && m.active && !m.pending).toList();
       final count = p.freq == Freq.once ? 1 : 520;
       for (var i = 0; i < count; i++) {
         final due = _dueFor(p, i);
@@ -900,6 +909,13 @@ class AppState extends ChangeNotifier {
   }
 
   int get unreadCount => notifs.where((n) => n.userId == currentUserId && !n.read).length;
+
+  void markRead(String notifId) {
+    final n = notifs.where((x) => x.id == notifId && x.userId == currentUserId).firstOrNull;
+    if (n == null || n.read) return;
+    n.read = true;
+    _commit();
+  }
 
   void markAllRead() {
     var changed = false;
@@ -1235,15 +1251,44 @@ class AppState extends ChangeNotifier {
     if (myMembership(f.id) != null) return OpResult.fail('Kamu sudah menjadi anggota ${f.name}.');
     final u = currentUser!;
     final old = memberships.where((m) => m.fundId == f.id && m.userId == u.id).firstOrNull;
+    if (old != null && old.active && old.pending) {
+      return OpResult.done('Permintaanmu ke ${f.name} masih menunggu persetujuan pemilik kas.');
+    }
     if (old != null) {
       old.active = true;
+      old.pending = true;
+      old.joinedAt = DateTime.now();
     } else {
-      memberships.add(Membership(id: newId(), fundId: f.id, userId: u.id, displayName: u.name, role: Role.member, joinedAt: DateTime.now()));
+      memberships.add(Membership(id: newId(), fundId: f.id, userId: u.id, displayName: u.name, role: Role.member, pending: true, joinedAt: DateTime.now()));
     }
-    _log(f.id, u.id, 'Bergabung ke kas', u.name);
-    _notify(_managerUserIds(f.id), f.id, 'Anggota baru', '${u.name} bergabung ke ${f.name}.');
+    _log(f.id, u.id, 'Meminta bergabung', u.name);
+    _notify(_ownerUserIds(f.id), f.id, 'Permintaan bergabung', '${u.name} ingin bergabung ke ${f.name}. Ketuk untuk menerima atau menolak.');
     _commit();
-    return OpResult.done('Berhasil bergabung ke ${f.name}.');
+    return OpResult.done('Permintaan terkirim ke pemilik ${f.name}. Kamu bisa membuka kasnya setelah disetujui.');
+  }
+
+  Iterable<String> _ownerUserIds(String fundId) =>
+      membersOf(fundId).where((m) => m.role == Role.owner && m.userId != null).map((m) => m.userId!);
+
+  /// Pemilik menerima / menolak anggota yang minta bergabung lewat kode.
+  OpResult decideJoin(String membershipId, bool accept) {
+    final m = membershipById(membershipId);
+    if (m == null || !m.pending || !m.active) return const OpResult.fail('Permintaan ini sudah diproses.');
+    if (!isOwner(m.fundId)) return const OpResult.fail('Hanya pemilik kas yang bisa menyetujui anggota baru.');
+    final f = fundById(m.fundId)!;
+    m.pending = false;
+    if (accept) {
+      m.joinedAt = DateTime.now();
+      _log(f.id, currentUserId!, 'Menerima anggota baru', m.displayName);
+      if (m.userId != null) _notify([m.userId!], f.id, 'Permintaan bergabung diterima', 'Kamu sekarang anggota ${f.name}. Selamat datang! 🎉');
+      _notify(_managerUserIds(f.id, except: currentUserId), f.id, 'Anggota baru', '${m.displayName} bergabung ke ${f.name}.');
+    } else {
+      m.active = false;
+      _log(f.id, currentUserId!, 'Menolak permintaan bergabung', m.displayName);
+      if (m.userId != null) _notify([m.userId!], f.id, 'Permintaan bergabung ditolak', 'Pemilik ${f.name} belum menerima permintaanmu.');
+    }
+    _commit();
+    return OpResult.done(accept ? '${m.displayName} diterima sebagai anggota.' : 'Permintaan ${m.displayName} ditolak.');
   }
 
   OpResult addGuest(String fundId, String name) {

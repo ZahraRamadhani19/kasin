@@ -16,6 +16,8 @@ import 'approvals_screen.dart';
 import 'cash_checklist_screen.dart';
 import 'compliance_screen.dart';
 import 'fund_settings_screen.dart';
+import 'join_requests_screen.dart';
+import 'recap_screen.dart';
 import 'pay_screen.dart';
 import 'report_screen.dart';
 import 'txn_form_screen.dart';
@@ -44,6 +46,15 @@ class FundDetailScreen extends StatelessWidget {
           surfaceTintColor: Colors.transparent,
           title: Text(fund.name, style: const TextStyle(fontWeight: FontWeight.w800)),
           actions: [
+            if (s.isOwner(fundId) && s.pendingJoins(fundId).isNotEmpty)
+              IconButton(
+                tooltip: 'Permintaan bergabung',
+                icon: Badge(
+                  label: Text('${s.pendingJoins(fundId).length}'),
+                  child: const Icon(Icons.how_to_reg_rounded),
+                ),
+                onPressed: () => Navigator.push(context, pageRoute((_) => JoinRequestsScreen(fundId: fundId))),
+              ),
             if (!s.isPersonal(fundId) || s.canManage(fundId))
               IconButton(tooltip: 'Undang anggota', icon: const Icon(Icons.person_add_alt_1_rounded), onPressed: () => showInvite(context, fund)),
             if (s.isOwner(fundId))
@@ -277,6 +288,8 @@ class _Header extends StatelessWidget {
         _Action(Icons.fact_check_rounded, 'Verifikasi', kWarn, () => go(VerifyScreen(fundId: fund.id)), badge: s.pendingPayments(fund.id).length),
       if (!personal && (approve || manage))
         _Action(Icons.how_to_vote_rounded, 'Persetujuan', kInfo, () => go(ApprovalsScreen(fundId: fund.id)), badge: s.decisionCount(fund.id)),
+      if (fund.mode != FundMode.bebas && plan != null && (manage || approve || fund.transparent))
+        _Action(Icons.table_chart_rounded, 'Rekap iuran', const Color(0xFF7C3AED), () => go(RecapScreen(fundId: fund.id))),
       if (manage && fund.mode != FundMode.bebas && !personal)
         _Action(Icons.grid_view_rounded, 'Kepatuhan', const Color(0xFF0284C7), () => go(ComplianceScreen(fundId: fund.id))),
       if (manage && fund.mode != FundMode.bebas && !personal)
